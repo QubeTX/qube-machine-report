@@ -8,14 +8,16 @@ Both command names support the same report and maintenance options. The menu con
 
 ## Status
 
-Implementation and release qualification in progress.
+5.0.0 is public. The site is deployed and the Windows workstation is upgraded.
+[Publication and deployment evidence](../../docs/agents/handoff/2026-11-28-v5.0.0-terminal-settings.md)
 
 ## Verification
 
-- [ ] Verify CLI, terminal sizes, menu persistence, and cancellation.
-- [ ] Prove exact release CI, crate publication, native installers, and public upgrade checks.
-- [ ] Verify production docs and the installed workstation version.
+- [x] Verify CLI, terminal sizes, menu persistence, and cancellation.
+- [x] Prove exact release CI, crate publication, native installers, and public upgrade checks.
+- [x] Verify production docs and the installed workstation version.
 
 ## Activity
 
 - 2026-11-28: Implemented the CLI and configuration paths. Started local and hosted qualification.
+- 2026-11-28: Completed release qualification and audited the published assets. Verified production documentation and the installed Global MSI upgrade.

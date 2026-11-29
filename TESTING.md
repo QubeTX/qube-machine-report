@@ -7,6 +7,21 @@ as passed.
 
 ## Per-version verification log
 
+### v5.0.0 — Adaptive Fast reports and terminal settings (2026-11-28)
+
+The Windows workspace passed 254 tests. The native console fixture verified
+auto-run and both commands in Fast mode in Command Prompt and both PowerShell hosts
+at 80×25 and 42×12. Linux and Apple Silicon PTY checks verified menu settings,
+independent report modes, startup enrollment, and uninstall cancellation.
+The four long help forms matched and both manual pages contained the examples.
+
+The release audit verified all 34 files, 13 checksum sidecars, eight aggregate
+hashes, and 14 versionless download links. This workstation upgraded from
+4.5.1 to 5.0.0 through Global MSI. Both installed executables matched the public
+archive and opened the terminal settings successfully. See the
+[5.0.0 publication record](docs/agents/handoff/2026-11-28-v5.0.0-terminal-settings.md)
+for exact hosted and production evidence.
+
 ### v4.5.1 — Startup section dividers (2026-11-21)
 
 The Windows workspace suite passed 220 library tests, three binary tests and 29 integration tests. The startup fixtures cover Unicode and ASCII dividers, the compact frame, SSH ordering, very short panes and the four-row prompt allowance.

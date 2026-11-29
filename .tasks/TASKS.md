@@ -10,12 +10,12 @@
 
 ## Active
 
-- [ ] **Release adaptive fast reports and terminal settings** - verify both commands, publish TR-300 5.0.0, deploy the docs, and update the workstation (owner codex) #fitfast
-  - [ ] Verify CLI aliases, viewport behavior, preferences, and uninstall confirmation
-  - [ ] Qualify the protected release and public assets
-  - [ ] Deploy production documentation and verify the workstation upgrade
-
 ## Done
+
+- [x] **Release adaptive fast reports and terminal settings** - TR-300 5.0.0 is public, the documentation is live, and the workstation upgrade is verified (owner codex) (done 2026-11-28) #fitfast
+  - [x] Verify CLI aliases, viewport behavior, preferences, and uninstall confirmation
+  - [x] Qualify the protected release and public assets
+  - [x] Deploy production documentation and verify the workstation upgrade
 
 - [x] **Separate related startup report facts** - render and verify adaptive section dividers in local and SSH sessions (owner codex) (done 2026-11-21) #dividers
 
