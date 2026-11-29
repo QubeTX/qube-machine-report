@@ -142,8 +142,15 @@ def local(binary):
         assert 1 <= len(out.splitlines()) <= 6, out
         out = terminal(["bash", "-i"], env, (120, 80), exchanges=EXIT)
         assert "CPU USAGE" in out, out
-        out = terminal([binary, "config"], env, exchanges=[(CONFIG_CHOICE, b"5\n2\nn\n")])
+        standalone = home / "uninstall-test" / "tr300"
+        standalone.parent.mkdir()
+        shutil.copy2(binary, standalone)
+        out = terminal([standalone, "config"], env, exchanges=[
+            (CONFIG_CHOICE, b"5\n"), (b"Enter your choice [0-2]: ", b"2\n"),
+            (b"Are you sure? [y/N]: ", b"n\n"),
+        ])
         assert "Are you sure? [y/N]" in out and "Uninstall cancelled." in out, out
+        assert standalone.is_file()
         out = terminal([binary, "config"], env,
                        exchanges=[(CONFIG_CHOICE, b"1\n3\n2\n2\n0\n")])
         assert "default report mode (Full)" in out and "auto-run report mode (Fast)" in out, out

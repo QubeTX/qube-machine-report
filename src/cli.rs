@@ -86,7 +86,7 @@ pub enum Action {
     memory, disk usage, and session details in a formatted table.\n\n\
     The companion 'report' command is a full alias for 'tr300', including all reporting, \
     installation, update, and uninstall options.",
-    // Older Windows updaters expect --full to appear in long help.
+    // Older updaters expect --full to appear in long help.
     after_long_help = HELP_GUIDE
 )]
 pub struct Cli {

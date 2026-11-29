@@ -608,6 +608,22 @@ fn settings_require_an_interactive_terminal_for_both_commands() {
 }
 
 #[test]
+fn settings_forms_reject_report_modes_and_uninstall_cancels_at_eof() {
+    for action in ["config", "--config"] {
+        for flag in ["--json", "-f"] {
+            tr300().args([action, flag]).assert().code(2);
+        }
+    }
+    tr300()
+        .arg("uninstall")
+        .timeout(std::time::Duration::from_secs(5))
+        .write_stdin("")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Uninstall cancelled."));
+}
+
+#[test]
 fn test_ascii_mode_never_emits_degree_sign() {
     // Live CLI smoke for the final output contract. Deterministic fixture tests
     // in report.rs exercise populated thermal rows on sensorless CI runners.

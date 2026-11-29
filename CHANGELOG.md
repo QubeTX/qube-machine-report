@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   existing layouts. Full remains the factory default.
 - The `--full` option was removed. Use the default report or select
   **Show a full report** in settings. Long help includes migration guidance
-  for users and Windows updates from prior releases.
+  for users and in-place updates from prior releases.
 
 ### Fixed
 

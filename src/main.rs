@@ -24,6 +24,14 @@ fn main() -> Result<()> {
         Cli::command().print_long_help()?;
         return Ok(());
     }
+    if action == Some(Action::Config) && (cli.fast || cli.json) {
+        Cli::command()
+            .error(
+                clap::error::ErrorKind::ArgumentConflict,
+                "config cannot be combined with --fast or --json",
+            )
+            .exit();
+    }
 
     // Build configuration from CLI args (needed by --update)
     let mut config = Config::new().with_colors(!cli.no_color);
