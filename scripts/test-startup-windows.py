@@ -33,6 +33,16 @@ def exercise(exe, shell, cols, rows, directory):
         if not fn(handle, *args):
             raise C.WinError(C.get_last_error())
 
+    def read_lines(start, end, column=0):
+        lines = []
+        for row in range(start, end):
+            buf = C.create_unicode_buffer(cols + 1)
+            count = W.DWORD()
+            call("ReadConsoleOutputCharacterW", [W.LPWSTR, W.DWORD, Coord, C.POINTER(W.DWORD)],
+                 buf, cols, Coord(column, row), C.byref(count))
+            lines.append(buf.value.rstrip())
+        return "\n".join(lines)
+
     rect = W.SMALL_RECT(0, 0, cols - 1, rows - 1)
     call("SetConsoleWindowInfo", [W.BOOL, C.POINTER(W.SMALL_RECT)], True, C.byref(rect))
     call("SetConsoleScreenBufferSize", [Coord], Coord(cols, 512))
@@ -65,16 +75,20 @@ def exercise(exe, shell, cols, rows, directory):
     print("Prompt> ", end="", flush=True)
     info = BufferInfo()
     call("GetConsoleScreenBufferInfo", [C.POINTER(BufferInfo)], C.byref(info))
-    lines = []
-    for row in range(info.window.Top, info.window.Bottom + 1):
-        buf = C.create_unicode_buffer(cols + 1)
-        count = W.DWORD()
-        call("ReadConsoleOutputCharacterW", [W.LPWSTR, W.DWORD, Coord, C.POINTER(W.DWORD)],
-             buf, cols, Coord(info.window.Left, row), C.byref(count))
-        lines.append(buf.value.rstrip())
-    visible = "\n".join(lines)
+    visible = read_lines(info.window.Top, info.window.Bottom + 1, info.window.Left)
     if socket.gethostname().casefold() not in visible.casefold() or "Prompt>" not in visible or "Profiles loaded" not in visible:
         raise AssertionError(f"{shell} {cols}x{rows} lost heading or prompt:\n{visible}")
+
+    for start, (command, option) in enumerate([(exe, "-f"), (exe.with_name("report.exe"), "fast")], 1):
+        top = start * 100
+        call("SetConsoleCursorPosition", [Coord], Coord(0, top))
+        subprocess.run([str(command), "--ascii", option], env=env, check=True, timeout=30)
+        call("GetConsoleScreenBufferInfo", [C.POINTER(BufferInfo)], C.byref(info))
+        displayed = info.cursor.y - top
+        if not 1 <= displayed <= rows - 4 or info.cursor.x != 0:
+            raise AssertionError(f"{command.name} {option} exceeded {cols}x{rows}: {displayed} rows")
+        if "PROCESSOR" not in read_lines(top, info.cursor.y):
+            raise AssertionError(f"{command.name} {option} omitted processor details")
 
 
 def main():

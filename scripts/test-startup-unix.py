@@ -69,6 +69,7 @@ def terminal(argv, env, size=(80, 25), exchanges=(), expected_exit=0):
 
 READY = b"TR300_READY"
 EXIT = [(READY, b"exit\n")]
+CONFIG_CHOICE = b"Choose [0-5]: "
 
 
 def install_fixture(home, binary, env):
@@ -117,19 +118,47 @@ def local(binary):
                                timeout=20, check=True, capture_output=True)
         assert b"PROCESSOR" not in piped.stdout, piped.stdout
         print("Passed native PowerShell interactive, -i, command/script and redirection cases")
-        for width, height in [(80, 25), (26, 10), (11, 25), (80, 4), (0, 0)]:
-            out = terminal([binary, "--ascii", "--startup"], env, (width, height))
-            lines = out.splitlines()
-            if not width:
-                assert len(lines) == 1 and len(lines[0]) <= 24, out
-            elif width < 12 or height <= 4:
-                assert not lines, out
-            else:
-                assert 1 <= len(lines) <= height - 4, out
-                for line in lines:
-                    cells = sum(0 if unicodedata.combining(c) else
-                                2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in line)
-                    assert cells < width, (width, line)
+        for command, option in [(binary, "--startup"), (binary, "--fast"), (binary, "-f"),
+                                (binary.with_name("report"), "fast")]:
+            for width, height in [(80, 25), (26, 10), (11, 25), (80, 4), (0, 0)]:
+                out = terminal([command, "--ascii", option], env, (width, height))
+                lines = out.splitlines()
+                if not width:
+                    assert len(lines) == 1 and len(lines[0]) <= 24, out
+                elif width < 12 or height <= 4:
+                    assert not lines, out
+                else:
+                    assert 1 <= len(lines) <= height - 4, out
+                    for line in lines:
+                        cells = sum(0 if unicodedata.combining(c) else
+                                    2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in line)
+                        assert cells < width, (width, line)
+
+        # A disposable account can change preferences through the same menu users see.
+        out = terminal([binary.with_name("report"), "--config"], env,
+                       exchanges=[(CONFIG_CHOICE, b"1\n3\n0\n")])
+        assert "default report mode (Fast)" in out and "auto-run report mode (Full)" in out, out
+        out = terminal([binary], env, (26, 10))
+        assert 1 <= len(out.splitlines()) <= 6, out
+        out = terminal(["bash", "-i"], env, (120, 80), exchanges=EXIT)
+        assert "CPU USAGE" in out, out
+        standalone = home / "uninstall-test" / "tr300"
+        standalone.parent.mkdir()
+        shutil.copy2(binary, standalone)
+        out = terminal([standalone, "config"], env, exchanges=[
+            (CONFIG_CHOICE, b"5\n"), (b"Enter your choice [0-2]: ", b"2\n"),
+            (b"Are you sure? [y/N]: ", b"n\n"),
+        ])
+        assert "Are you sure? [y/N]" in out and "Uninstall cancelled." in out, out
+        assert standalone.is_file()
+        out = terminal([binary, "config"], env,
+                       exchanges=[(CONFIG_CHOICE, b"1\n3\n2\n2\n0\n")])
+        assert "default report mode (Full)" in out and "auto-run report mode (Fast)" in out, out
+        assert "Manage auto-run (Disabled)" in out, out
+        assert "PROCESSOR" not in terminal(["bash", "-i"], env, exchanges=EXIT)
+        out = terminal([binary, "--config"], env, exchanges=[(CONFIG_CHOICE, b"2\n1\n0\n")])
+        assert "Manage auto-run (Allowed where configured)" in out, out
+        assert "PROCESSOR" in terminal(["bash", "-i"], env, exchanges=EXIT)
         out = terminal(["bash", "-c", 'source "$HOME/.bashrc"; echo COMMAND_OK'], env)
         assert out.strip() == "COMMAND_OK", out
         target = home / "redirected"

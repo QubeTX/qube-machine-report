@@ -5,15 +5,36 @@
 
 use clap::{Parser, ValueEnum};
 
+const HELP_GUIDE: &str = "Examples:
+  tr300                 Show the default report (initially Full)
+  tr300 fast            Fit a quick report to this terminal
+  tr300 -f --json       Print fast collection as JSON
+  tr300 --report        Save a full Markdown report in Downloads
+  tr300 --config        Set the default and manage auto-run
+  tr300 --startup       Preview the configured startup report
+  tr300 update          Update through the current installation channel
+  tr300 uninstall       Open the uninstall menu
+  man tr300             Read the Unix manual page
+
+Upgrading from 4.x:
+  -f now selects Fast. The --full option was removed. With Fast configured
+  as the default, choose Show a full report in the configuration menu.";
+
 /// Positional action commands.
 ///
-/// These mirror the legacy action flags (`--update`, `--install`,
-/// `--uninstall`) so users can run `tr300 update` without a double-dash flag.
+/// These mirror the action flags so users can run `tr300 update` or
+/// `tr300 config` without a double-dash flag.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Action {
     Update,
     Install,
+    /// Open the interactive configuration menu.
+    Config,
+    /// Run a fast report that fits the current interactive terminal.
+    Fast,
+    /// Show the full command reference and examples.
+    Help,
     /// Open the uninstall menu for profile-only or Complete removal.
     Uninstall,
     /// Cross-method install cleanup. HIDDEN — invoked by the Windows installers
@@ -54,7 +75,7 @@ pub enum Action {
 /// TR-300: Cross-platform system information report
 #[non_exhaustive]
 #[derive(Debug, Parser)]
-#[command(name = "tr300")]
+#[command(name = "tr300", bin_name = "tr300")]
 #[command(
     author,
     version,
@@ -64,10 +85,12 @@ pub enum Action {
     long_about = "TR-300 displays comprehensive system information including OS, network, CPU, \n\
     memory, disk usage, and session details in a formatted table.\n\n\
     The companion 'report' command is a full alias for 'tr300', including all reporting, \
-    installation, update, and uninstall options."
+    installation, update, and uninstall options.",
+    // Older updaters expect --full to appear in long help.
+    after_long_help = HELP_GUIDE
 )]
 pub struct Cli {
-    /// Optional action command: update, install, or uninstall
+    /// Optional command: fast, config, update, install, uninstall, or help
     #[arg(value_enum, conflicts_with_all = ["update", "install", "uninstall"])]
     pub action: Option<Action>,
 
@@ -87,6 +110,10 @@ pub struct Cli {
     #[arg(long, conflicts_with_all = ["update", "install", "action"])]
     pub uninstall: bool,
 
+    /// Open the interactive configuration menu
+    #[arg(long, conflicts_with_all = ["action", "install", "update", "uninstall", "fast", "json", "save_report", "startup", "startup_hook"])]
+    pub config: bool,
+
     /// Check for updates and install the latest version
     #[arg(long, conflicts_with_all = ["install", "uninstall", "action"])]
     pub update: bool,
@@ -99,22 +126,17 @@ pub struct Cli {
     #[arg(long)]
     pub no_color: bool,
 
-    /// Fast mode: skip slow platform-specific collectors for quick auto-run
-    #[arg(long)]
+    /// Run a fast report that fits the current interactive terminal
+    #[arg(short, long)]
     pub fast: bool,
 
-    /// Show the fast startup report sized for this interactive terminal
-    #[arg(long, conflicts_with_all = ["fast", "full", "json", "save_report", "install", "update", "uninstall", "action"])]
+    /// Preview the startup report sized for this interactive terminal
+    #[arg(long, conflicts_with_all = ["fast", "json", "save_report", "install", "update", "uninstall", "action"])]
     pub startup: bool,
 
     // Installer hook variant distinguishes a displayed report from a skipped one.
-    #[arg(long, hide = true, conflicts_with_all = ["startup", "fast", "full", "json", "save_report", "install", "update", "uninstall", "action"])]
+    #[arg(long, hide = true, conflicts_with_all = ["startup", "fast", "json", "save_report", "install", "update", "uninstall", "action"])]
     pub startup_hook: bool,
-
-    /// Explicit full collection (the default when neither --fast nor --full
-    /// is given; provided as a symmetric counterpart to --fast)
-    #[arg(short = 'f', long, conflicts_with = "fast")]
-    pub full: bool,
 
     /// Suppress the "Run with sudo / Administrator for more details" footer hint
     #[arg(long)]

@@ -40,7 +40,7 @@ pub fn prompt_uninstall_option() -> UninstallOption {
 
         let stdin = io::stdin();
         let mut input = String::new();
-        if stdin.lock().read_line(&mut input).is_err() {
+        if !matches!(stdin.lock().read_line(&mut input), Ok(bytes) if bytes > 0) {
             return UninstallOption::Cancel;
         }
 

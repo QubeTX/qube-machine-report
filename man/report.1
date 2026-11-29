@@ -1,10 +1,10 @@
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
-.TH report 1  "report 4.5.1"
+.TH report 1  "report 5.0.0"
 .SH NAME
 report \- TR\-300 Machine Report \- Cross\-platform system information
 .SH SYNOPSIS
-\fBreport\fR [\fB\-\-ascii\fR] [\fB\-\-json\fR] [\fB\-\-install\fR] [\fB\-\-uninstall\fR] [\fB\-\-update\fR] [\fB\-t\fR|\fB\-\-title\fR] [\fB\-\-no\-color\fR] [\fB\-\-fast\fR] [\fB\-\-startup\fR] [\fB\-f\fR|\fB\-\-full\fR] [\fB\-\-no\-elevation\-hint\fR] [\fB\-r\fR|\fB\-\-report\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIACTION\fR]
+\fBreport\fR [\fB\-\-ascii\fR] [\fB\-\-json\fR] [\fB\-\-install\fR] [\fB\-\-uninstall\fR] [\fB\-\-config\fR] [\fB\-\-update\fR] [\fB\-t\fR|\fB\-\-title\fR] [\fB\-\-no\-color\fR] [\fB\-f\fR|\fB\-\-fast\fR] [\fB\-\-startup\fR] [\fB\-\-no\-elevation\-hint\fR] [\fB\-r\fR|\fB\-\-report\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIACTION\fR]
 .SH DESCRIPTION
 TR\-300 displays comprehensive system information including OS, network, CPU,
 memory, disk usage, and session details in a formatted table.
@@ -24,6 +24,9 @@ Configure shell\-profile auto\-run
 \fB\-\-uninstall\fR
 Open uninstall menu (profile\-only or Complete removal)
 .TP
+\fB\-\-config\fR
+Open the interactive configuration menu
+.TP
 \fB\-\-update\fR
 Check for updates and install the latest version
 .TP
@@ -33,14 +36,11 @@ Custom title for the report header
 \fB\-\-no\-color\fR
 Disable colored output
 .TP
-\fB\-\-fast\fR
-Fast mode: skip slow platform\-specific collectors for quick auto\-run
+\fB\-f\fR, \fB\-\-fast\fR
+Run a fast report that fits the current interactive terminal
 .TP
 \fB\-\-startup\fR
-Show the fast startup report sized for this interactive terminal
-.TP
-\fB\-f\fR, \fB\-\-full\fR
-Explicit full collection (the default when neither \-\-fast nor \-\-full is given; provided as a symmetric counterpart to \-\-fast)
+Preview the startup report sized for this interactive terminal
 .TP
 \fB\-\-no\-elevation\-hint\fR
 Suppress the "Run with sudo / Administrator for more details" footer hint
@@ -55,7 +55,7 @@ Print help (see a summary with \*(Aq\-h\*(Aq)
 Print version
 .TP
 [\fIACTION\fR]
-Optional action command: update, install, or uninstall
+Optional command: fast, config, update, install, uninstall, or help
 .br
 
 .br
@@ -66,10 +66,32 @@ update
 .IP \(bu 2
 install
 .IP \(bu 2
+config: Open the interactive configuration menu
+.IP \(bu 2
+fast: Run a fast report that fits the current interactive terminal
+.IP \(bu 2
+help: Show the full command reference and examples
+.IP \(bu 2
 uninstall: Open the uninstall menu for profile\-only or Complete removal
 .RE
+.SH EXAMPLES
+.nf
+  tr300                 Show the default report (initially Full)
+  tr300 fast            Fit a quick report to this terminal
+  tr300 \-f \-\-json       Print fast collection as JSON
+  tr300 \-\-report        Save a full Markdown report in Downloads
+  tr300 \-\-config        Set the default and manage auto\-run
+  tr300 \-\-startup       Preview the configured startup report
+  tr300 update          Update through the current installation channel
+  tr300 uninstall       Open the uninstall menu
+  man tr300             Read the Unix manual page
+
+.fi
+.SH UPGRADING FROM 4.X
+  \-f now selects Fast. The \-\-full option was removed. With Fast configured
+  as the default, choose Show a full report in the configuration menu.
 .SH VERSION
-v4.5.1
+v5.0.0
 .SH AUTHORS
 Emmett S <hey@emmetts.dev>
 .SH SEE ALSO

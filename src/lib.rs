@@ -33,6 +33,8 @@ pub mod config;
 pub mod error;
 pub mod install;
 pub mod migrate;
+#[doc(hidden)]
+pub mod preferences;
 pub mod render;
 pub mod report;
 mod trusted_process;

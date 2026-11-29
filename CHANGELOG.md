@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-11-28
+
+### Added
+
+- Open account settings with `tr300 --config`, `tr300 config`, or either
+  form through `report`. Set the interactive default, enable or disable
+  auto-run, and select the startup collection mode. The menu also opens
+  the existing uninstall flow with a separate confirmation for complete removal.
+- Both command names accept `help` and `--help`. The reference and the
+  generated man pages include examples and v4 migration guidance.
+
+### Changed
+
+- `-f`, `--fast`, and `fast` select fast collection and fit table output to
+  the interactive terminal. Fast JSON and redirected reports keep their
+  existing layouts. Full remains the factory default.
+- The `--full` option was removed. Use the default report or select
+  **Show a full report** in settings. Long help includes migration guidance
+  for users and in-place updates from prior releases.
+
+### Fixed
+
+- Update the locked `url` dependency to 2.5.9 to address RUSTSEC-2026-0592.
+
 ## [4.5.1] - 2026-11-21
 
 ### Changed

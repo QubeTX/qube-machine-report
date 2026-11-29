@@ -399,6 +399,7 @@ README.md                     # user-facing docs
 4. Apply `--json`, `--no-color`, `--no-elevation-hint`, and custom `--title`.
 5. On Windows terminals, set console output code page to UTF-8.
 6. Handle action flags or positional actions with early exit:
+   - `--config` or `config`
    - `--update`
    - `--install`
    - `--uninstall`
@@ -406,10 +407,12 @@ README.md                     # user-facing docs
    - `install`
    - `uninstall`
 7. Choose collection mode:
-   - `CollectMode::Fast` when `--fast` is set
-   - `CollectMode::Full` otherwise
+   - `CollectMode::Fast` for `-f`, `--fast`, or `fast`
+   - The account's default for interactive table reports without a save request
+   - `CollectMode::Full` for other reports and as the factory manual default
 8. Collect system data with `SystemInfo::collect_with_mode(mode)`.
-9. Render output with `report::generate(...)`.
+9. Render with the adaptive startup layout for interactive Fast reports and
+   startup reports. Other reports use `report::generate(...)`.
 10. Print to stdout.
 11. Only when the CLI supplied `-r`/`--report`/`-s`/`--save`, save the full
     table as a collision-safe Markdown report in the OS Downloads directory and
@@ -431,12 +434,12 @@ Current supported flags:
 - `--json` -> JSON output
 - `--install` -> configure the optional shell auto-run block
 - `--uninstall` -> interactive uninstall path
+- `--config` -> interactive account settings
 - `--update` -> self-update from GitHub releases
 - `-t, --title <TITLE>` -> custom title
 - `--no-color` -> disables update-flow ANSI styling
-- `--fast` -> skip slow collectors for quick auto-run startup
-- `-f, --full` -> explicit full collection (the default when neither flag is
-  given; conflicts with `--fast`)
+- `-f, --fast` -> fast collection and adaptive layout in interactive terminals
+- `--startup` -> preview the configured adaptive startup report
 - `-r, --report` with visible aliases `-s, --save` -> manually persist a full
   table Markdown report; conflicts with fast/JSON/action modes
 - `--no-save` -> hidden backwards-compatible no-op; reports are not saved by default
@@ -446,6 +449,9 @@ Current supported positional actions:
 - `update` -> self-update from GitHub releases
 - `install` -> configure the optional shell auto-run block
 - `uninstall` -> interactive uninstall path
+- `config` -> interactive account settings
+- `fast` -> fast report
+- `help` -> full command reference and examples, equivalent to `--help`
 
 These are optional positional values, not clap subcommands. They intentionally
 share the same dispatch paths as the legacy flags, and clap rejects mixed
@@ -480,11 +486,11 @@ After collection it:
 
 ### Fast mode (`CollectMode::Fast`)
 
-`--fast` is intended for shell startup auto-run and avoids slow subprocess-heavy checks where possible.
-
-Installed startup hooks use adaptive fast collection. The public `--startup` flag previews it in an interactive terminal. Both bare `report` and bare
-`tr300` use full mode; either command accepts `--fast`. Exact skipped work
-varies by platform collector, so check
+Fast mode avoids slow subprocess-heavy checks. Interactive Fast reports and
+startup hooks share the adaptive renderer. The `--startup` preview and automatic
+hooks use the account's startup mode, which starts at Fast. The interactive
+manual default starts at Full. Both preferences are available through `--config`.
+Exact skipped work varies by platform collector, so check
 `src/collectors/platform/{linux,macos,windows}.rs` before changing fast-mode behavior.
 
 v4.3 thermal/battery tripwires: Linux's pure-sysfs thermal scan runs in both
@@ -794,7 +800,7 @@ non-interactive variant.
 
 ### Shell integration
 
-Managed wrappers configure the installing account after verifying both commands. Windows Global and the macOS PKG configure machine scope. Corporate packages require explicit opt-in. The startup renderer uses the visible viewport and prioritizes identity, power and the connected address in SSH sessions. Manual full, fast, JSON and Markdown retain their own output contracts.
+Managed wrappers configure the installing account after verifying both commands. Windows Global and the macOS PKG configure machine scope. Corporate packages require explicit opt-in. The startup renderer uses the visible viewport and prioritizes identity, power and the connected address in SSH sessions. Interactive Fast uses the same renderer. Full manual tables, redirected output, JSON and Markdown retain their output contracts.
 
 Keep per-account opt-out, marker checks, profile ownership, atomic writes, idempotent repair, quiet scripted launches and per-terminal deduplication in sync across Bash, Zsh, Fish, PowerShell and Windows Command Prompt. See the implementation in `src/install/` for the current platform snippets.
 
@@ -1269,6 +1275,12 @@ policy above; native acceptance is never waived for an actual release.
    `MASTER_PLAN.md`, `TESTING.md`, and `docs/architecture-decisions.md`
    when rationale or release workflow changes. Host-specific guides or memory
    are not release prerequisites and stay within user-authorized scope.
+   For every version update, compare changed commands, functions, and features
+   with the built CLI. Check `tr300 --help`, `tr300 help`, `report --help`,
+   `report help`, and generated `tr300(1)` and `report(1)` for consistent
+   descriptions, defaults, and examples. Sync the affected README sections,
+   user guides, and product homepage commands with the same behavior. Keep
+   wording concise and verify the deployed site after publication.
 3. Run checks:
    - `cargo fmt --all -- --check`
    - `cargo clippy --locked --all-targets --workspace -- -D warnings`

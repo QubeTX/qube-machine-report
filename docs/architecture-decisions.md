@@ -89,6 +89,12 @@ The startup report must fit on opening a default terminal, a small split pane or
 
 Windows Global and the macOS PKG own machine-wide startup. The managed installers configure the installing account. Windows Corporate, Cargo and portable users can opt in with `tr300 install`. An account preference survives machine hooks and installer repairs. Hooks must be quiet in noninteractive shells and display once per terminal, including new SSH pseudo-terminals. User-owned configuration outside the marked sections must survive installation and removal.
 
+In v5, interactive Fast commands also use the startup renderer. The manual
+default and startup mode are separate per-account preferences with defaults of
+Full and Fast. The menu uses the existing startup enrollment and opt-out path.
+It stores each mode preference independently so updating one setting preserves
+the other. JSON, redirected reports, and Markdown keep their established layouts.
+
 This revises the v4.3 macOS two-file packaging decision for startup. Shared shell hooks and the Aqua login agent invoke the signed copy in `/Library/PrivilegedHelperTools`. Registration of a user's non-login Bash profile executes with that account's identity. The existing preinstall ownership check still runs before payload placement. Windows Global uses protected installation and profile destinations and retains unrelated Command Processor AutoRun entries. PowerShell enrollment checks the durable policy in each host. A restricted client default calls for account-scoped configuration. A managed machine policy may already allow shared profiles. The installer leaves explicit policy decisions in force. Verify these decisions with actual terminal and OpenSSH sessions and both native installer lifecycles.
 
 ## Decision ledger status (v4.3.12 complete distribution)

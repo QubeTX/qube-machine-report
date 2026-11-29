@@ -13,6 +13,26 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-11-28
+
+### Added
+
+- Run `tr300 --config` or `report config` to choose your default report and
+  manage what opens with your terminal. The same menu offers uninstall
+  options and asks you to confirm before completely removing TR-300.
+- Use `tr300 help` or `report help` to see the command reference and examples.
+
+### Changed
+
+- `-f`, `--fast`, and `fast` show a quick report sized to your terminal.
+  Full is the initial default for `tr300` and `report`.
+- The `--full` option was removed. For a one-time full table after changing
+  your default to Fast, choose **Show a full report** in settings.
+
+### Fixed
+
+- Updated a URL handling dependency to fix a security issue.
+
 ## [4.5.1] - 2026-11-21
 
 ### Changed

@@ -1,13 +1,14 @@
-//! The automatic report only runs in a terminal. Manual reports are independent
-//! of terminal geometry, startup preferences and shell nesting.
+//! Adaptive reporting for interactive terminals. Startup preferences and shell
+//! nesting checks apply to automatic hooks.
 
 use std::io::{self, IsTerminal, Write};
 use tr300::{install, report, CollectMode, Config, Result, SystemInfo};
 
-pub(super) fn run(config: &Config, hook: bool) -> Result<bool> {
-    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
-        return Ok(false);
-    }
+pub(super) fn is_interactive() -> bool {
+    io::stdin().is_terminal() && io::stdout().is_terminal()
+}
+
+pub(super) fn run(config: &Config, hook: bool, mode: CollectMode) -> Result<bool> {
     if hook && install::startup_disabled().unwrap_or(true) {
         return Ok(false);
     }
@@ -17,11 +18,13 @@ pub(super) fn run(config: &Config, hook: bool) -> Result<bool> {
     }
     #[cfg(not(windows))]
     let _ = hook;
-    let info = SystemInfo::collect_with_mode(CollectMode::Fast)?;
+    let info = SystemInfo::collect_with_mode(mode)?;
     #[cfg(windows)]
     let info = {
         let mut info = info;
-        tr300::collectors::platform::windows::supplement_startup(&mut info);
+        if mode == CollectMode::Fast {
+            tr300::collectors::platform::windows::supplement_startup(&mut info);
+        }
         info
     };
     let output = report::generate_startup(&info, config, viewport());

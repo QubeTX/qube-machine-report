@@ -2074,7 +2074,6 @@ fn report_help_output_ok(output: &str) -> bool {
         "Usage: tr300",
         "[ACTION]",
         "--fast",
-        "--full",
         "--json",
         "--report",
         "--install",
@@ -3185,8 +3184,7 @@ mod tests {
 
     #[test]
     fn report_verification_requires_maintenance_help_without_running_actions() {
-        let help =
-            "Usage: tr300 [ACTION] --fast --full --json --report --install --update --uninstall";
+        let help = "Usage: tr300 [ACTION] --fast --json --report --install --update --uninstall";
         assert!(report_help_output_ok(help));
         for action in ["[ACTION]", "--install", "--update", "--uninstall"] {
             assert!(!report_help_output_ok(&help.replace(action, "")));

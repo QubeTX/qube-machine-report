@@ -3,19 +3,35 @@
 //! A modern CLI tool for displaying system information
 //! in a visually appealing Unicode box-drawing table format.
 
-use clap::Parser;
+use clap::{CommandFactory, Parser};
+mod settings;
 mod startup;
 use tr300::{
     cli::{Action, Cli},
     collectors::{CollectMode, SystemInfo},
     config::{Config, OutputFormat},
     error::Result,
-    install, report, update,
+    install,
+    preferences::ReportPreference,
+    report, update,
 };
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let action = cli.action;
+
+    if action == Some(Action::Help) {
+        Cli::command().print_long_help()?;
+        return Ok(());
+    }
+    if action == Some(Action::Config) && (cli.fast || cli.json) {
+        Cli::command()
+            .error(
+                clap::error::ErrorKind::ArgumentConflict,
+                "config cannot be combined with --fast or --json",
+            )
+            .exit();
+    }
 
     // Build configuration from CLI args (needed by --update)
     let mut config = Config::new().with_colors(!cli.no_color);
@@ -52,7 +68,10 @@ fn main() -> Result<()> {
         _ => {}
     }
     if cli.startup || cli.startup_hook {
-        let displayed = startup::run(&config, cli.startup_hook)?;
+        let mode = ReportPreference::Startup
+            .mode()
+            .unwrap_or(CollectMode::Fast);
+        let displayed = startup::is_interactive() && startup::run(&config, cli.startup_hook, mode)?;
         if cli.startup_hook && !displayed {
             #[cfg(windows)]
             drop(_cp_guard);
@@ -126,14 +145,27 @@ fn main() -> Result<()> {
         return run_uninstall();
     }
 
-    // Determine collection mode
-    let mode = if cli.fast {
+    if cli.config || action == Some(Action::Config) {
+        return settings::run(&config);
+    }
+
+    let interactive_table =
+        config.format == OutputFormat::Table && !cli.save_report && startup::is_interactive();
+    let mode = if cli.fast || action == Some(Action::Fast) {
         CollectMode::Fast
+    } else if interactive_table {
+        ReportPreference::Default
+            .mode()
+            .unwrap_or(CollectMode::Full)
     } else {
         CollectMode::Full
     };
 
-    // Run the report
+    if mode == CollectMode::Fast && interactive_table {
+        startup::run(&config, false, mode)?;
+        return Ok(());
+    }
+
     run_report(&config, mode, cli.save_report)
 }
 
@@ -180,6 +212,14 @@ fn run_install() -> Result<()> {
     Ok(())
 }
 
+fn disable_startup() -> Result<()> {
+    println!("Removing shell profile modifications...");
+    install::set_startup_disabled(true)?;
+    install::uninstall()?;
+    println!("TR-300 startup reports are disabled for your account.");
+    Ok(())
+}
+
 /// Uninstall tr300 from shell profile (interactive)
 fn run_uninstall() -> Result<()> {
     use install::{prompt_uninstall_option, UninstallOption};
@@ -193,12 +233,7 @@ fn run_uninstall() -> Result<()> {
             Ok(())
         }
         UninstallOption::ProfileOnly => {
-            println!();
-            println!("Removing shell profile modifications...");
-            install::set_startup_disabled(true)?;
-            install::uninstall()?;
-            println!();
-            println!("TR-300 startup reports are disabled for your account.");
+            disable_startup()?;
             println!("The tr300 binary remains installed and can be run manually.");
             Ok(())
         }
@@ -238,17 +273,15 @@ fn run_uninstall() -> Result<()> {
                     .transpose()?
                     .flatten();
 
-                if let Some(ref path) = binary_path {
-                    if !install::confirm_complete_uninstall_paths(
-                        Some(path),
-                        report_path.as_deref(),
-                        parent_dir.as_deref(),
-                        None,
-                    ) {
-                        println!();
-                        println!("Uninstall cancelled.");
-                        return Ok(());
-                    }
+                if !install::confirm_complete_uninstall_paths(
+                    binary_path.as_deref(),
+                    report_path.as_deref(),
+                    parent_dir.as_deref(),
+                    None,
+                ) {
+                    println!();
+                    println!("Uninstall cancelled.");
+                    return Ok(());
                 }
 
                 println!();

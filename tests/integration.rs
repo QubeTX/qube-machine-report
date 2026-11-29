@@ -32,6 +32,7 @@ fn tr300_short_and_long_help_cover_the_complete_visible_surface() {
             "update",
             "install",
             "uninstall",
+            "--config",
             "--ascii",
             "--json",
             "--install",
@@ -39,8 +40,7 @@ fn tr300_short_and_long_help_cover_the_complete_visible_surface() {
             "--update",
             "--title",
             "--no-color",
-            "--fast",
-            "--full",
+            "-f, --fast",
             "--no-elevation-hint",
             "--report",
             "--save",
@@ -59,6 +59,19 @@ fn tr300_short_and_long_help_cover_the_complete_visible_surface() {
 fn report_help_and_version_exactly_match_tr300() {
     for flag in ["-h", "--help", "-V", "--version"] {
         assert_eq!(help_stdout(report(), flag), help_stdout(tr300(), flag));
+    }
+    let help = help_stdout(tr300(), "--help");
+    for command in [tr300(), report()] {
+        assert_eq!(help_stdout(command, "help"), help);
+    }
+    for section in [
+        "Usage:",
+        "Arguments:",
+        "Options:",
+        "Examples:",
+        "Upgrading from 4.x:",
+    ] {
+        assert!(help.contains(section));
     }
 }
 
@@ -106,6 +119,13 @@ fn main() {
         String::from_utf8_lossy(&compile.stderr)
     );
     for action in [
+        "help",
+        "--help",
+        "config",
+        "--config",
+        "fast",
+        "--fast",
+        "-f",
         "install",
         "update",
         "uninstall",
@@ -149,16 +169,12 @@ fn main() {
 
 #[test]
 fn report_fast_json_delegates_to_the_adjacent_tr300() {
-    let output = report()
-        .args(["--fast", "--json"])
-        .assert()
-        .success()
-        .get_output()
-        .stdout
-        .clone();
-    let value: Value =
-        serde_json::from_slice(&output).expect("report --fast --json output should parse");
-    assert_eq!(value["collection_mode"], "fast");
+    for fast in ["-f", "--fast", "fast"] {
+        let assertion = report().args([fast, "--json"]).assert().success();
+        let value: Value = serde_json::from_slice(&assertion.get_output().stdout)
+            .expect("fast JSON output should parse");
+        assert_eq!(value["collection_mode"], "fast");
+    }
 }
 
 #[test]
@@ -477,6 +493,7 @@ fn generated_man_pages_match_their_command_boundaries() {
     assert!(tr300_man.contains("\\-\\-uninstall"));
     assert!(tr300_man.contains("aliases: \\-s, \\-\\-save"));
     assert!(tr300_man.contains(".SH SEE ALSO\nreport(1)"));
+    assert!(tr300_man.contains(".SH EXAMPLES"));
 
     assert!(report_man.contains(".TH report 1"));
     for expected in ["\\-\\-fast", "\\-\\-full", "\\-\\-json", "\\-\\-report"] {
@@ -484,6 +501,7 @@ fn generated_man_pages_match_their_command_boundaries() {
     }
     assert!(report_man.contains("aliases: \\-s, \\-\\-save"));
     assert!(report_man.contains(".SH SEE ALSO\ntr300(1)"));
+    assert!(report_man.contains(".SH EXAMPLES"));
     for expected in ["\\-\\-install", "\\-\\-update", "\\-\\-uninstall"] {
         assert!(report_man.contains(expected));
     }
@@ -551,9 +569,58 @@ fn test_json_includes_thermal_keys() {
 }
 
 #[test]
-fn test_full_flag_is_accepted_and_conflicts_with_fast() {
-    tr300().arg("--full").assert().success();
-    tr300().args(["--full", "--fast"]).assert().failure();
+fn removed_full_flag_retains_the_legacy_updater_help_marker() {
+    tr300().arg("--full").assert().code(2);
+    let help = help_stdout(report(), "--help");
+    for expected in [
+        "Usage: tr300",
+        "[ACTION]",
+        "--fast",
+        "--full",
+        "--json",
+        "--report",
+        "--install",
+        "--update",
+        "--uninstall",
+    ] {
+        assert!(
+            help.contains(expected),
+            "legacy updater expects {expected:?}"
+        );
+    }
+}
+
+#[test]
+fn settings_require_an_interactive_terminal_for_both_commands() {
+    for command in [tr300(), report()] {
+        for action in ["--config", "config"] {
+            let mut command = Command::new(command.get_program());
+            command
+                .arg(action)
+                .assert()
+                .failure()
+                .stdout("")
+                .stderr(predicate::str::contains(
+                    "Open TR-300 configuration in an interactive terminal",
+                ));
+        }
+    }
+}
+
+#[test]
+fn settings_forms_reject_report_modes_and_uninstall_cancels_at_eof() {
+    for action in ["config", "--config"] {
+        for flag in ["--json", "-f"] {
+            tr300().args([action, flag]).assert().code(2);
+        }
+    }
+    tr300()
+        .arg("uninstall")
+        .timeout(std::time::Duration::from_secs(5))
+        .write_stdin("")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Uninstall cancelled."));
 }
 
 #[test]
