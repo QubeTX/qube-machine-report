@@ -4,10 +4,10 @@
 > `CHANGELOG.md` / `TESTING.md`; architectural rationale belongs in
 > `docs/architecture-decisions.md`.
 
-**Last updated:** 2026-11-21
-**Complete public GitHub distribution / crates.io / working manifest:** 4.5.1 / 4.5.1 / 4.5.1
+**Last updated:** 2026-11-28
+**Complete public GitHub distribution / crates.io / working manifest:** 5.0.0 / 5.0.0 / 5.0.0
 
-TR-300 **4.5.1** is the current public GitHub release and unyanked crate. The tag points to `55650b8ef9dfd4ef1dd2d53d33da7000a5f0c441`. The public distribution contains 34 verified assets. [4.5.1 publication record](docs/agents/handoff/2026-11-21-v4.5.1-startup-dividers.md) The preceding [4.5.0 startup release](docs/agents/handoff/2026-11-21-v4.5.0-terminal-startup.md) introduced the adaptive report.
+TR-300 **5.0.0** is the current public GitHub release and unyanked crate. It adds terminal-sized Fast commands, account settings, and a shared command reference. The public distribution contains 34 verified assets. [5.0.0 publication record](docs/agents/handoff/2026-11-28-v5.0.0-terminal-settings.md) The preceding [4.5.1 release](docs/agents/handoff/2026-11-21-v4.5.1-startup-dividers.md) added adaptive startup dividers.
 
 Historical security release: immutable `v4.4.4` at
 `9f5110a3e8665f5fa2eb2e1744778c8025dc241f`. Public release `441625880`
