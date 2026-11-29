@@ -130,7 +130,7 @@ pub struct Cli {
     #[arg(short, long)]
     pub fast: bool,
 
-    /// Preview the startup report sized for this interactive terminal
+    /// Preview the configured startup report in this interactive terminal
     #[arg(long, conflicts_with_all = ["fast", "json", "save_report", "install", "update", "uninstall", "action"])]
     pub startup: bool,
 

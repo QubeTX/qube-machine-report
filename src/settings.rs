@@ -1,7 +1,11 @@
 //! Interactive account settings for the CLI.
 
 use std::io::{self, Write};
-use tr300::{install, preferences::ReportPreference, AppError, CollectMode, Config, Result};
+use tr300::{
+    install,
+    preferences::{ReportPreference, StartupMode},
+    AppError, CollectMode, Config, Result,
+};
 
 pub(super) fn run(config: &Config) -> Result<()> {
     if !super::startup::is_interactive() {
@@ -12,7 +16,7 @@ pub(super) fn run(config: &Config) -> Result<()> {
 
     loop {
         let default = ReportPreference::Default.mode()?;
-        let startup = ReportPreference::Startup.mode()?;
+        let startup = StartupMode::load()?;
         let auto_run = if install::startup_disabled()? {
             "Disabled"
         } else {
@@ -22,7 +26,7 @@ pub(super) fn run(config: &Config) -> Result<()> {
         println!("\nTR-300 Configuration\n");
         println!("  1. Switch default report mode ({})", mode_name(default));
         println!("  2. Manage auto-run ({auto_run})");
-        println!("  3. Switch auto-run report mode ({})", mode_name(startup));
+        println!("  3. Choose auto-run report mode ({})", startup.label());
         println!("  4. Show a full report");
         println!("  5. Uninstall options");
         println!("  0. Exit\n");
@@ -30,7 +34,7 @@ pub(super) fn run(config: &Config) -> Result<()> {
         let result = match choice("Choose [0-5]: ")?.trim() {
             "1" => ReportPreference::Default.set_mode(other_mode(default)),
             "2" => manage_auto_run(),
-            "3" => ReportPreference::Startup.set_mode(other_mode(startup)),
+            "3" => choose_startup_mode(),
             "4" => return super::run_report(config, CollectMode::Full, false),
             "5" => return super::run_uninstall(),
             "0" | "" => return Ok(()),
@@ -41,6 +45,24 @@ pub(super) fn run(config: &Config) -> Result<()> {
         };
         if let Err(error) = result {
             eprintln!("{error}");
+        }
+    }
+}
+
+fn choose_startup_mode() -> Result<()> {
+    println!("\nAuto-run report mode\n");
+    println!("  1. Fast - Fit a quick report to the screen");
+    println!("  2. Full - Print the complete report");
+    println!("  3. Auto - Use Full in recognized local graphical terminals");
+    println!("            Use Fast over SSH and in other terminals");
+    println!("  0. Back\n");
+    loop {
+        match choice("Choose [0-3]: ")?.trim() {
+            "1" => return StartupMode::Fast.save(),
+            "2" => return StartupMode::Full.save(),
+            "3" => return StartupMode::Auto.save(),
+            "0" | "" => return Ok(()),
+            _ => println!("Enter a number from 0 to 3."),
         }
     }
 }

@@ -13,6 +13,15 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Choose Auto in terminal settings to get a full startup report in recognized
+  local desktop terminals and a screen-sized report over SSH or on text consoles.
+
+### Changed
+
+- Full startup shows the whole report so you can scroll through every row.
+
 ## [5.0.0] - 2026-11-28
 
 ### Added

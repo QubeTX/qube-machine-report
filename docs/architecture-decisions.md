@@ -95,6 +95,13 @@ Full and Fast. The menu uses the existing startup enrollment and opt-out path.
 It stores each mode preference independently so updating one setting preserves
 the other. JSON, redirected reports, and Markdown keep their established layouts.
 
+Full startup uses the regular report renderer so terminal height cannot hide
+collected rows. The optional Auto setting checks the current terminal session.
+SSH evidence takes priority over display and emulator signals. Linux display
+signals also require a pseudoterminal. Text consoles and unknown sessions use
+Fast to preserve prompt space. These signals select presentation only and
+cannot guarantee scrollback. Fast remains the factory startup setting.
+
 This revises the v4.3 macOS two-file packaging decision for startup. Shared shell hooks and the Aqua login agent invoke the signed copy in `/Library/PrivilegedHelperTools`. Registration of a user's non-login Bash profile executes with that account's identity. The existing preinstall ownership check still runs before payload placement. Windows Global uses protected installation and profile destinations and retains unrelated Command Processor AutoRun entries. PowerShell enrollment checks the durable policy in each host. A restricted client default calls for account-scoped configuration. A managed machine policy may already allow shared profiles. The installer leaves explicit policy decisions in force. Verify these decisions with actual terminal and OpenSSH sessions and both native installer lifecycles.
 
 ## Decision ledger status (v4.3.12 complete distribution)

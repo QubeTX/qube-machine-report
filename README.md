@@ -415,12 +415,17 @@ them.
 - **Default report** starts at Full and can be switched to Fast for interactive
   runs of `tr300` and `report`. Choose **Show a full report** for a one-time full table.
 - **Auto-run** enables, repairs, or disables the startup report for your account.
-- **Auto-run report** starts at Fast and can be switched to Full. Both modes fit
-  the terminal. Run `tr300 --startup` to preview the selected mode.
+- **Auto-run report** offers **Fast**, **Full**, and **Auto**. Fast is the
+  initial setting and fits the screen. Full prints the complete table even
+  when it scrolls. Auto uses Full in recognized local graphical terminals and
+  Fast in SSH sessions, text consoles, and unrecognized terminals.
+  Run `tr300 --startup` to preview the choice in your current session.
 - **Uninstall options** offers auto-run removal and confirmed complete removal.
 
 JSON, redirected output, and explicit Markdown saves keep their usual formats.
 Use `-f`, `--fast`, or `fast` to select Fast for JSON or redirected output.
+Use `tr300 --report` to save a complete Markdown report, or `tr300 --json` to
+export all reported fields as JSON.
 
 ## Self-Update
 

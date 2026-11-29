@@ -68,10 +68,8 @@ fn main() -> Result<()> {
         _ => {}
     }
     if cli.startup || cli.startup_hook {
-        let mode = ReportPreference::Startup
-            .mode()
-            .unwrap_or(CollectMode::Fast);
-        let displayed = startup::is_interactive() && startup::run(&config, cli.startup_hook, mode)?;
+        let displayed = startup::is_interactive()
+            && startup::run(&config, cli.startup_hook, startup::configured_mode())?;
         if cli.startup_hook && !displayed {
             #[cfg(windows)]
             drop(_cp_guard);

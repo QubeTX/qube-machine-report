@@ -10,6 +10,8 @@
 
 ## Active
 
+- [ ] **Choose startup reports by terminal session** - Full prints every row, Auto fits SSH and consoles, and installers keep Fast as the initial setting (owner codex) #autostart
+
 ## Done
 
 - [x] **Release adaptive fast reports and terminal settings** - TR-300 5.0.0 is public, the documentation is live, and the workstation upgrade is verified (owner codex) (done 2026-11-28) #fitfast

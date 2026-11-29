@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add an Auto startup setting that chooses Full in recognized local graphical
+  terminals and Fast over SSH, on text consoles, and in unknown sessions.
+
+### Changed
+
+- Full startup prints the complete report regardless of terminal height.
+
 ## [5.0.0] - 2026-11-28
 
 ### Added
