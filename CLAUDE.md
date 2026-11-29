@@ -386,11 +386,10 @@ Windows-specific accuracy rules are extensive — load the **`windows-accuracy`*
 
 ### Fast Mode (`CollectMode::Fast`)
 
-`--fast` skips many slow optional probes for sub-second startup. Auto-run uses
-the interactive startup renderer; bare `tr300` and `report` both use full mode, and either accepts
-`--fast`. What gets skipped varies by platform — see the table in each platform
-collector. `-f/--full` is the explicit counterpart to `--fast` (full collection
-is already the default; the two flags conflict).
+`-f`, `--fast`, and `fast` skip slow optional probes and use the startup renderer
+for interactive tables. `tr300` and `report` start with Full for manual runs and
+Fast for auto-run. The account's `--config` menu controls both preferences and
+auto-run enrollment. What Fast skips varies by platform collector.
 
 Thermal rows (`CPU TEMP` / `GPU TEMP`) render in both modes when trusted data
 exists. Linux uses pure sysfs, chooses the hottest valid sensor deterministically

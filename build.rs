@@ -16,6 +16,8 @@ fn render_man_page(command: clap::Command, see_also: &str) -> Vec<u8> {
         "Save this full table report as Markdown in Downloads",
         "Save this full table report as Markdown in Downloads (aliases: \\-s, \\-\\-save)",
     );
+    normalized = normalized.replace(".SH EXTRA\nExamples:\n", ".SH EXAMPLES\n.nf\n");
+    normalized = normalized.replace("\nUpgrading from 4.x:\n", "\n.fi\n.SH UPGRADING FROM 4.X\n");
     normalized.push_str("\n.SH SEE ALSO\n");
     normalized.push_str(see_also);
     normalized.push_str("(1)\n");
@@ -32,7 +34,7 @@ fn main() {
         ("tr300.1", render_man_page(Cli::command(), "report")),
         (
             "report.1",
-            render_man_page(Cli::command().name("report"), "tr300"),
+            render_man_page(Cli::command().name("report").bin_name("report"), "tr300"),
         ),
     ];
 

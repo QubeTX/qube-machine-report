@@ -18,56 +18,17 @@ use std::io;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-fn startup_preference() -> Result<PathBuf> {
-    // A first logon can precede creation of RoamingAppData. Ask for its
-    // registered path so an absent preference is still distinguishable from
-    // a failure to identify the user's configuration directory.
-    #[cfg(windows)]
-    let config = crate::trusted_process::windows_known_folder_with_flags(
-        &winapi::um::knownfolders::FOLDERID_RoamingAppData,
-        winapi::um::shlobj::KF_FLAG_DONT_VERIFY,
-    )?;
-    #[cfg(not(windows))]
-    let config = dirs::config_dir().ok_or_else(|| {
-        crate::AppError::config("Cannot locate the account's configuration directory")
-    })?;
-    Ok(config.join("tr300").join("startup-disabled"))
-}
-
 /// Presence of the account's opt-out also suppresses machine-wide hooks.
 #[doc(hidden)]
 pub fn startup_disabled() -> Result<bool> {
-    match fs::symlink_metadata(startup_preference()?) {
-        Ok(_) => Ok(true),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e.into()),
-    }
+    crate::preferences::read_flag("startup-disabled")
 }
 
 #[doc(hidden)]
 pub fn set_startup_disabled(disabled: bool) -> Result<()> {
     #[cfg(unix)]
     unix::refuse_root_install()?;
-    let path = startup_preference()?;
-    if disabled {
-        fs::create_dir_all(path.parent().expect("preference has a parent"))?;
-        // Exclusive creation preserves existing contents, including a user's marker.
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-        {
-            Ok(_) => Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-            Err(e) => Err(e.into()),
-        }
-    } else {
-        match fs::remove_file(path) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(e.into()),
-        }
-    }
+    crate::preferences::write_flag("startup-disabled", disabled)
 }
 
 #[doc(hidden)]

@@ -45,7 +45,8 @@ The high-level collection/report APIs remain available.
   explicit CPU-load, frequency, disk, and memory value definitions
 - Read-only ordinary reports with explicit, collision-safe Markdown saving via
   `-r`/`--report`/`-s`/`--save`
-- Fast mode (`--fast`) for sub-second auto-run startup
+- Fast mode (`-f`, `--fast`, or `fast`) fits the report to your interactive terminal
+- Account settings for the default report, startup report and auto-run
 - A real PATH-level `report` command installed beside `tr300`; both names
   support the same reporting options and install/update/uninstall actions
 - Thermal reporting (`CPU TEMP` / `GPU TEMP`): Linux reads hwmon package/SoC sensors with a cpu/soc thermal-zone fallback (Raspberry Pi SoC temperature included), Windows reports discrete NVIDIA GPU temperature via the driver tool when an NVIDIA adapter is present; rows appear in both fast and full runs and omit themselves when no trusted sensor exists
@@ -273,13 +274,19 @@ cargo build --release
 # Display system report without creating a report file (default)
 tr300
 
-# Equivalent PATH command (same full report by default)
+# Equivalent PATH command (Full with default settings)
 report
 
-# Fast report / JSON / explicit full report
-report --fast
+# Fast report fitted to the current terminal
+report fast
+tr300 -f
+
+# JSON for scripts
 report --json
-report --full
+
+# Open the same configuration menu with either command
+tr300 --config
+report config
 
 # Either name supports maintenance
 report update
@@ -370,6 +377,7 @@ exclusive with each other and with the legacy action flags.
 | `update` | Check for updates and install the latest version |
 | `install` | Configure the optional shell-profile auto-run block |
 | `uninstall` | Remove the profile block, or choose Complete for both commands and an exact matching managed receipt |
+| `help` | Show the full command reference and examples |
 
 | Option | Description |
 |--------|-------------|
@@ -377,15 +385,15 @@ exclusive with each other and with the legacy action flags.
 | `--json` | Output in JSON format |
 | `-t, --title <TITLE>` | Custom title for the report header |
 | `--no-color` | Disable colored output |
-| `--startup` | Fit a fast local or SSH report to the current interactive terminal |
-| `--fast` | Fast mode: skip slow collectors for quick auto-run |
-| `-f, --full` | Explicit full collection (already the default; conflicts with `--fast`) |
+| `--startup` | Preview the configured startup report in the current interactive terminal |
+| `-f`, `--fast`, `fast` | Use fast collection and fit the table to your interactive terminal |
+| `--config`, `config` | Open the interactive account settings menu |
 | `-r, -s, --report, --save` | Save this full table report as Markdown in Downloads |
 | `--no-elevation-hint` | Suppress the optional Linux `sudo` detail hint |
 | `--update` | Legacy flag form of `tr300 update` |
 | `--install` | Legacy flag form of `tr300 install` |
 | `--uninstall` | Legacy flag form of `tr300 uninstall` |
-| `-h, --help` | Print help information |
+| `-h, --help` | Print brief or full help |
 | `-V, --version` | Print version information |
 
 The packaged `report` command accepts every option and action in this table,
@@ -394,8 +402,25 @@ Windows, macOS, and Linux. Keep `report` beside `tr300`; it delegates only to
 that exact adjacent payload, never to a PATH-resolved executable. Both names
 show the same help and version text and propagate the same exit status.
 
-`tr300 config` is not a command. Configuration remains CLI-driven; passing the
-word `config` is rejected as an invalid action.
+Use `tr300 help`, `tr300 --help`, `report help`, or `report --help` for the
+full reference and examples. Unix manual pages are provided as `tr300(1)`
+and `report(1)`.
+
+### Terminal settings
+
+Run `tr300 --config`, `tr300 config`, `report --config`, or `report config`
+to open the settings menu. Settings are saved for your account as you change
+them.
+
+- **Default report** starts at Full and can be switched to Fast for interactive
+  runs of `tr300` and `report`. Choose **Show a full report** for a one-time full table.
+- **Auto-run** enables, repairs, or disables the startup report for your account.
+- **Auto-run report** starts at Fast and can be switched to Full. Both modes fit
+  the terminal. Run `tr300 --startup` to preview the selected mode.
+- **Uninstall options** offers auto-run removal and confirmed complete removal.
+
+JSON, redirected output, and explicit Markdown saves keep their usual formats.
+Use `-f`, `--fast`, or `fast` to select Fast for JSON or redirected output.
 
 ## Self-Update
 
