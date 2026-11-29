@@ -1,6 +1,10 @@
 //! Account preferences shared by startup hooks and the configuration menu.
 
-use std::{fs, io, io::Write, path::PathBuf};
+use std::{
+    fs, io,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+};
 
 use crate::{CollectMode, Result};
 
@@ -106,12 +110,8 @@ impl StartupMode {
     }
 
     pub fn load() -> Result<Self> {
-        match fs::read_to_string(preference_path("startup-mode")?) {
-            Ok(value) => Ok(match value.trim() {
-                "Full" => Self::Full,
-                "Auto" => Self::Auto,
-                _ => Self::Fast,
-            }),
+        match Self::read(&preference_path("startup-mode")?) {
+            Ok(mode) => Ok(mode),
             // An upgrade keeps the account's startup choice from TR-300 5.0.
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 Ok(if read_flag("startup-full")? {
@@ -124,6 +124,38 @@ impl StartupMode {
         }
     }
 
+    fn read(path: &Path) -> io::Result<Self> {
+        // Shell startup should stay fast even if the setting has been replaced
+        // with a special file, link, or oversized file.
+        const MAX_SIZE: u64 = 16;
+        if !fs::symlink_metadata(path)?.is_file() {
+            return Ok(Self::Fast);
+        }
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+        }
+        let file = options.open(path)?;
+        if !file.metadata()?.is_file() {
+            return Ok(Self::Fast);
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_SIZE + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_SIZE {
+            return Ok(Self::Fast);
+        }
+        Ok(
+            match std::str::from_utf8(&bytes).unwrap_or_default().trim() {
+                "Full" => Self::Full,
+                "Auto" => Self::Auto,
+                _ => Self::Fast,
+            },
+        )
+    }
+
     pub fn save(self) -> Result<()> {
         let path = preference_path("startup-mode")?;
         let parent = path.parent().expect("preference has a parent");
@@ -133,5 +165,21 @@ impl StartupMode {
         file.as_file().sync_all()?;
         file.persist(path).map_err(|error| error.error)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_mode_ignores_non_file_and_oversized_settings() {
+        let fixture = tempfile::tempdir().unwrap();
+        assert_eq!(StartupMode::read(fixture.path()).unwrap().label(), "Fast");
+        let path = fixture.path().join("startup-mode");
+        fs::write(&path, "Auto\n").unwrap();
+        assert_eq!(StartupMode::read(&path).unwrap().label(), "Auto");
+        fs::write(&path, format!("Auto{}", " ".repeat(64))).unwrap();
+        assert_eq!(StartupMode::read(&path).unwrap().label(), "Fast");
     }
 }

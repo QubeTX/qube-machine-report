@@ -69,7 +69,7 @@ fn main() -> Result<()> {
     }
     if cli.startup || cli.startup_hook {
         let displayed = startup::is_interactive()
-            && startup::run(&config, cli.startup_hook, startup::configured_mode())?;
+            && startup::run(&config, cli.startup_hook, startup::configured_mode)?;
         if cli.startup_hook && !displayed {
             #[cfg(windows)]
             drop(_cp_guard);
@@ -160,7 +160,7 @@ fn main() -> Result<()> {
     };
 
     if mode == CollectMode::Fast && interactive_table {
-        startup::run(&config, false, mode)?;
+        startup::run(&config, false, || mode)?;
         return Ok(());
     }
 

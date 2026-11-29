@@ -141,6 +141,11 @@ def local(binary):
         legacy.touch()
         out = terminal([binary, "--startup"], env, (26, 10))
         assert len(out.splitlines()) > 10 and "UPTIME" in out, out
+        mode_file = legacy.with_name("startup-mode")
+        os.mkfifo(mode_file)
+        out = terminal([binary, "--startup"], env, (26, 10))
+        assert 1 <= len(out.splitlines()) <= 6, out
+        mode_file.unlink()
 
         # A disposable account can change preferences through the same menu users see.
         out = terminal([binary.with_name("report"), "--config"], env,
@@ -152,7 +157,7 @@ def local(binary):
         assert len(out.splitlines()) > 10 and "CPU USAGE" in out and "UPTIME" in out, out
         out = terminal([binary, "config"], env, exchanges=[(CONFIG_CHOICE, b"3\n3\n0\n")])
         assert "auto-run report mode (Auto)" in out, out
-        graphical = {**env, "TERM_PROGRAM": "Apple_Terminal", "DISPLAY": ":0"}
+        graphical = {**env, "TERM_PROGRAM": "WezTerm", "DISPLAY": ":0"}
         ssh = {**graphical, "SSH_CONNECTION": "192.0.2.1 12345 192.0.2.2 22"}
         console = {**graphical, "TERM": "linux"}
         out = terminal([binary, "--startup"], graphical, (26, 10))
@@ -210,9 +215,10 @@ def remote(ssh_args):
     out = terminal(["ssh", *ssh_args, "-tt", "tr300-fixture"], env, exchanges=EXIT)
     assert out.count("PROCESSOR") == 1 and "SERVER IP" in out and "127.0.0.1" in out, out
     for tty in ["-T", "-tt"]:
-        args = ["ssh", *ssh_args, tty, "tr300-fixture", "printf '%s\\n' REMOTE_COMMAND_OK"]
+        args = ["ssh", *ssh_args, tty, "tr300-fixture",
+                "printf '%s %s %s\\n' REMOTE_COMMAND_OK \"$TERM_PROGRAM\" \"$DISPLAY\""]
         out = terminal(args, env)
-        assert out.strip() == "REMOTE_COMMAND_OK", out
+        assert out.strip() == "REMOTE_COMMAND_OK WezTerm :0", out
     print("Passed OpenSSH PTY login, command without PTY and forced-PTY command")
 
 

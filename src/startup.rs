@@ -59,7 +59,9 @@ fn automatic_mode(env: impl Fn(&str) -> Option<String>, linux_pty: Option<bool>)
                     )
                 })
             })
-        || (linux_pty == Some(true) && ["DISPLAY", "WAYLAND_DISPLAY"].into_iter().any(present));
+        || (linux_pty == Some(true)
+            && (present("WAYLAND_DISPLAY")
+                || env("DISPLAY").is_some_and(|value| local_display(&value))));
     if graphical_terminal {
         CollectMode::Full
     } else {
@@ -67,70 +69,19 @@ fn automatic_mode(env: impl Fn(&str) -> Option<String>, linux_pty: Option<bool>)
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn detect(vars: &[(&str, &str)], linux_pty: Option<bool>) -> CollectMode {
-        automatic_mode(
-            |key| {
-                vars.iter()
-                    .find(|(name, _)| *name == key)
-                    .map(|(_, value)| value.to_string())
-            },
-            linux_pty,
-        )
-    }
-
-    #[test]
-    fn auto_needs_local_graphical_terminal_evidence() {
-        assert_eq!(
-            detect(&[("TERM", "xterm-256color")], None),
-            CollectMode::Fast
-        );
-        assert_eq!(
-            detect(&[("WT_SESSION", "session")], None),
-            CollectMode::Full
-        );
-        assert_eq!(
-            detect(&[("TERM_PROGRAM", "Apple_Terminal")], None),
-            CollectMode::Full
-        );
-        for variable in ["DISPLAY", "WAYLAND_DISPLAY"] {
-            assert_eq!(
-                detect(&[(variable, "display")], Some(true)),
-                CollectMode::Full
-            );
-            assert_eq!(
-                detect(&[(variable, "display")], Some(false)),
-                CollectMode::Fast
-            );
-        }
-        assert_eq!(
-            detect(
-                &[("TERM", "linux"), ("WT_SESSION", "inherited")],
-                Some(true)
-            ),
-            CollectMode::Fast
-        );
-    }
-
-    #[test]
-    fn ssh_overrides_forwarded_or_inherited_graphical_signals() {
-        for variable in ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"] {
-            let vars = [
-                (variable, "ssh"),
-                ("DISPLAY", "localhost:10.0"),
-                ("WT_SESSION", "inherited"),
-                ("TERM_PROGRAM", "Apple_Terminal"),
-            ];
-            assert_eq!(detect(&vars, Some(true)), CollectMode::Fast);
-            assert_eq!(detect(&vars, None), CollectMode::Fast);
-        }
-    }
+fn local_display(value: &str) -> bool {
+    [":", "unix:", "unix/:"]
+        .into_iter()
+        .find_map(|prefix| value.strip_prefix(prefix))
+        .and_then(|value| value.split('.').next())
+        .is_some_and(|number| number.parse::<u16>().is_ok())
 }
 
-pub(super) fn run(config: &Config, hook: bool, mode: CollectMode) -> Result<bool> {
+pub(super) fn run(
+    config: &Config,
+    hook: bool,
+    select_mode: impl FnOnce() -> CollectMode,
+) -> Result<bool> {
     if hook && install::startup_disabled().unwrap_or(true) {
         return Ok(false);
     }
@@ -140,6 +91,7 @@ pub(super) fn run(config: &Config, hook: bool, mode: CollectMode) -> Result<bool
     }
     #[cfg(not(windows))]
     let _ = hook;
+    let mode = select_mode();
     let info = SystemInfo::collect_with_mode(mode)?;
     #[cfg(windows)]
     let info = {
@@ -319,6 +271,67 @@ mod windows {
                     .collect::<Vec<_>>();
                 assert_eq!(interactive_arguments(name, &args), allowed);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn detect(vars: &[(&str, &str)], linux_pty: Option<bool>) -> CollectMode {
+        automatic_mode(
+            |key| {
+                vars.iter()
+                    .find(|(name, _)| *name == key)
+                    .map(|(_, value)| value.to_string())
+            },
+            linux_pty,
+        )
+    }
+
+    #[test]
+    fn auto_needs_local_graphical_terminal_evidence() {
+        assert_eq!(
+            detect(&[("TERM", "xterm-256color")], None),
+            CollectMode::Fast
+        );
+        assert_eq!(
+            detect(&[("WT_SESSION", "session")], None),
+            CollectMode::Full
+        );
+        assert_eq!(
+            detect(&[("TERM_PROGRAM", "Apple_Terminal")], None),
+            CollectMode::Full
+        );
+        for signal in [("DISPLAY", ":0"), ("WAYLAND_DISPLAY", "wayland-0")] {
+            assert_eq!(detect(&[signal], Some(true)), CollectMode::Full);
+            assert_eq!(detect(&[signal], Some(false)), CollectMode::Fast);
+        }
+        assert_eq!(
+            detect(&[("DISPLAY", "localhost:10.0")], Some(true)),
+            CollectMode::Fast
+        );
+        assert_eq!(
+            detect(
+                &[("TERM", "linux"), ("WT_SESSION", "inherited")],
+                Some(true)
+            ),
+            CollectMode::Fast
+        );
+    }
+
+    #[test]
+    fn ssh_overrides_forwarded_or_inherited_graphical_signals() {
+        for variable in ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"] {
+            let vars = [
+                (variable, "ssh"),
+                ("DISPLAY", "localhost:10.0"),
+                ("WT_SESSION", "inherited"),
+                ("TERM_PROGRAM", "Apple_Terminal"),
+            ];
+            assert_eq!(detect(&vars, Some(true)), CollectMode::Fast);
+            assert_eq!(detect(&vars, None), CollectMode::Fast);
         }
     }
 }
