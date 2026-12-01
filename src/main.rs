@@ -220,9 +220,11 @@ fn disable_startup() -> Result<()> {
 
 /// Uninstall tr300 from shell profile (interactive)
 fn run_uninstall() -> Result<()> {
-    use install::{prompt_uninstall_option, UninstallOption};
+    run_uninstall_option(install::prompt_uninstall_option())
+}
 
-    let option = prompt_uninstall_option();
+fn run_uninstall_option(option: install::UninstallOption) -> Result<()> {
+    use install::UninstallOption;
 
     match option {
         UninstallOption::Cancel => {

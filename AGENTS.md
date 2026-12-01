@@ -434,7 +434,9 @@ Current supported flags:
 - `--json` -> JSON output
 - `--install` -> configure the optional shell auto-run block
 - `--uninstall` -> interactive uninstall path
-- `--config` -> interactive account settings
+- `--config` -> full-screen account settings with arrow keys, Enter and Esc.
+  `TERM=dumb` uses numbered prompts. Complete removal uses the shared
+  path-specific confirmation after the settings screen closes.
 - `--update` -> self-update from GitHub releases
 - `-t, --title <TITLE>` -> custom title
 - `--no-color` -> disables update-flow ANSI styling

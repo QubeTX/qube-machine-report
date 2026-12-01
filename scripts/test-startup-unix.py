@@ -49,12 +49,14 @@ def terminal(argv, env, size=(80, 25), exchanges=(), expected_exit=0):
             if not chunk:
                 break
             data.extend(chunk)
-            if pending:
+            while pending:
                 expected, reply = pending[0]
                 pos = data.find(expected, offset)
-                if pos >= 0:
-                    pending.pop(0)
-                    offset = pos + len(expected)
+                if pos < 0:
+                    break
+                pending.pop(0)
+                offset = pos + len(expected)
+                if reply:
                     os.write(master, reply)
         _, status = os.waitpid(pid, 0)
         pid = None
@@ -69,7 +71,17 @@ def terminal(argv, env, size=(80, 25), exchanges=(), expected_exit=0):
 
 READY = b"TR300_READY"
 EXIT = [(READY, b"exit\n")]
-CONFIG_CHOICE = b"Choose [0-5]: "
+# Ratatui may position the cursor between words instead of emitting spaces.
+SETTINGS = b"Terminal"
+DOWN = b"\x1b[B"
+UP = b"\x1b[A"
+ENTER = b"\r"
+
+
+def configure(binary, env, keys, *, flag="config", after=()):
+    output = terminal([binary, flag], env, exchanges=[(SETTINGS, keys), *after])
+    assert "\x1b[?1049h" in output and "\x1b[?1049l" in output, output
+    return output
 
 
 def install_fixture(home, binary, env):
@@ -148,15 +160,15 @@ def local(binary):
         mode_file.unlink()
 
         # A disposable account can change preferences through the same menu users see.
-        out = terminal([binary.with_name("report"), "--config"], env,
-                       exchanges=[(CONFIG_CHOICE, b"1\n3\n2\n0\n")])
-        assert "default report mode (Fast)" in out and "auto-run report mode (Full)" in out, out
+        configure(binary.with_name("report"), env,
+                  ENTER + DOWN + ENTER + DOWN * 2 + ENTER + ENTER + b"q", flag="--config")
+        assert (legacy.parent / "default-fast").exists() and mode_file.read_text().strip() == "Full"
         out = terminal([binary], env, (26, 10))
         assert 1 <= len(out.splitlines()) <= 6, out
         out = terminal(["bash", "-i"], env, (26, 10), exchanges=EXIT)
         assert len(out.splitlines()) > 10 and "CPU USAGE" in out and "UPTIME" in out, out
-        out = terminal([binary, "config"], env, exchanges=[(CONFIG_CHOICE, b"3\n3\n0\n")])
-        assert "auto-run report mode (Auto)" in out, out
+        configure(binary, env, DOWN * 2 + ENTER + DOWN + ENTER + b"q")
+        assert mode_file.read_text().strip() == "Auto"
         graphical = {**env, "TERM_PROGRAM": "WezTerm", "DISPLAY": ":0"}
         ssh = {**graphical, "SSH_CONNECTION": "192.0.2.1 12345 192.0.2.2 22"}
         console = {**graphical, "TERM": "linux"}
@@ -168,19 +180,23 @@ def local(binary):
         standalone = home / "uninstall-test" / "tr300"
         standalone.parent.mkdir()
         shutil.copy2(binary, standalone)
-        out = terminal([standalone, "config"], env, exchanges=[
-            (CONFIG_CHOICE, b"5\n"), (b"Enter your choice [0-2]: ", b"2\n"),
-            (b"Are you sure? [y/N]: ", b"n\n"),
-        ])
+        out = configure(standalone, env, DOWN * 4 + ENTER + DOWN * 2 + ENTER,
+                        after=[(b"Are you sure? [y/N]: ", b"n\n")])
+        assert out.index("\x1b[?1049l") < out.index("Are you sure?")
         assert "Are you sure? [y/N]" in out and "Uninstall cancelled." in out, out
         assert standalone.is_file()
-        out = terminal([binary, "config"], env,
-                       exchanges=[(CONFIG_CHOICE, b"1\n3\n1\n2\n2\n0\n")])
-        assert "default report mode (Full)" in out and "auto-run report mode (Fast)" in out, out
-        assert "Manage auto-run (Disabled)" in out, out
+        configure(binary, env, ENTER + UP + ENTER + DOWN * 2 + ENTER + UP * 2 + ENTER
+                  + UP + ENTER + DOWN + ENTER,
+                  after=[(b"TR-300 startup reports are disabled for your account.", b""), (SETTINGS, b"q")])
+        assert not (legacy.parent / "default-fast").exists() and mode_file.read_text().strip() == "Fast"
+        assert (legacy.parent / "startup-disabled").exists()
         assert "PROCESSOR" not in terminal(["bash", "-i"], env, exchanges=EXIT)
-        out = terminal([binary, "--config"], env, exchanges=[(CONFIG_CHOICE, b"2\n1\n0\n")])
-        assert "Manage auto-run (Allowed where configured)" in out, out
+        configure(binary, env, DOWN + ENTER + ENTER, flag="--config",
+                  after=[(b"Installation complete!", b""), (SETTINGS, b"q")])
+        assert not (legacy.parent / "startup-disabled").exists()
+        plain = terminal([binary, "config"], {**env, "TERM": "dumb"},
+                         exchanges=[(b"Choose a number: ", b"0\n")])
+        assert "\x1b[?1049h" not in plain and "Default report" in plain
         assert "PROCESSOR" in terminal(["bash", "-i"], env, exchanges=EXIT)
         out = terminal(["bash", "-c", 'source "$HOME/.bashrc"; echo COMMAND_OK'], env)
         assert out.strip() == "COMMAND_OK", out
@@ -231,8 +247,7 @@ if __name__ == "__main__":
         local(args.path.resolve())
     elif args.mode == "setup":
         install_fixture(Path.home(), args.path.resolve(), os.environ)
-        out = terminal([args.path.resolve(), "config"], os.environ,
-                       exchanges=[(CONFIG_CHOICE, b"3\n3\n0\n")])
-        assert "auto-run report mode (Auto)" in out, out
+        configure(args.path.resolve(), {**os.environ, "TERM": "xterm"},
+                  DOWN * 2 + ENTER + DOWN * 2 + ENTER + b"q")
     else:
         remote(["-F", str(args.path)])
