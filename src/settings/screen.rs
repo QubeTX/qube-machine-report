@@ -101,7 +101,7 @@ pub(super) fn run(menu: &mut Menu, colors: bool) -> Result<Action> {
     };
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     loop {
-        let items = menu.items();
+        let items = menu.items(menu.page);
         terminal.draw(|frame| draw(frame, menu, &items, colors))?;
         if let Event::Key(key) = event::read()? {
             if let Some(action) = key_action(key, menu, &items) {
@@ -129,9 +129,14 @@ fn key_action(key: KeyEvent, menu: &mut Menu, items: &[Item]) -> Option<Action> 
         KeyCode::Enter if key.kind == KeyEventKind::Press => {
             return Some(items[menu.selected].action)
         }
-        KeyCode::Esc | KeyCode::Left if key.kind == KeyEventKind::Press => {
-            return Some(Action::Back)
+        KeyCode::Left | KeyCode::Right if key.kind == KeyEventKind::Press => {
+            return menu.cycle(
+                items[menu.selected].action,
+                key.code == KeyCode::Right,
+                items.len(),
+            )
         }
+        KeyCode::Esc if key.kind == KeyEventKind::Press => return Some(Action::Back),
         KeyCode::Char('q') => return Some(Action::Quit),
         KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             return Some(Action::Quit)
@@ -218,11 +223,12 @@ fn draw(frame: &mut Frame, menu: &Menu, items: &[Item], colors: bool) {
         );
     }
     if footer_height != 0 {
-        let controls = match (width >= 45, menu.page) {
-            (true, Page::Settings) => "Up/Down  Move     Enter  Select     Esc  Exit",
-            (true, _) => "Up/Down  Move     Enter  Select     Esc  Back",
-            (false, Page::Settings) => "Up/Down  Enter  Esc:Exit",
-            (false, _) => "Up/Down  Enter  Esc:Back",
+        let controls = match menu.page {
+            Page::Settings if width >= 50 => "Up/Down Move   Left/Right Cycle   Enter   Esc Exit",
+            Page::Settings if width >= 28 => "Up/Down Left/Right Enter Esc",
+            Page::Settings => "Up/Dn Lt/Rt Enter Esc",
+            _ if width >= 37 => "Arrows Move   Enter Select   Esc Back",
+            _ => "Arrows Move  Enter  Esc",
         };
         frame.render_widget(
             Paragraph::new(controls).style(accent),

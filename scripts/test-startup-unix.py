@@ -75,6 +75,8 @@ EXIT = [(READY, b"exit\n")]
 SETTINGS = b"Terminal"
 DOWN = b"\x1b[B"
 UP = b"\x1b[A"
+RIGHT = b"\x1b[C"
+LEFT = b"\x1b[D"
 ENTER = b"\r"
 
 
@@ -158,6 +160,19 @@ def local(binary):
         out = terminal([binary, "--startup"], env, (26, 10))
         assert 1 <= len(out.splitlines()) <= 6, out
         mode_file.unlink()
+
+        # Cycle report values directly, including across the ends of the list.
+        configure(binary, env, LEFT + DOWN * 2 + RIGHT * 2 + b"q")
+        assert legacy.with_name("default-fast").exists() and mode_file.read_text().strip() == "Fast"
+        configure(binary.with_name("report"), env, RIGHT + DOWN * 2 + LEFT + b"q", flag="--config")
+        assert not legacy.with_name("default-fast").exists() and mode_file.read_text().strip() == "Auto"
+        # Enter opens the active value. Browsing a list only commits on Enter.
+        configure(binary, env, DOWN * 2 + ENTER + LEFT + b"q")
+        assert mode_file.read_text().strip() == "Auto"
+        configure(binary, env, DOWN * 2 + ENTER + LEFT + ENTER + b"q")
+        assert mode_file.read_text().strip() == "Full"
+        configure(binary, env, DOWN + RIGHT + b"q")
+        assert not legacy.with_name("startup-disabled").exists()
 
         # A disposable account can change preferences through the same menu users see.
         configure(binary.with_name("report"), env,

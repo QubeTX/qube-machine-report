@@ -11,6 +11,12 @@ file is the user-facing summary.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.3.0] - 2026-12-01
+
+### Added
+
+- Change your default report or startup report with the left and right arrow keys. You can still press Enter to see all choices first.
+
 ## [5.2.0] - 2026-12-01
 
 ### Changed

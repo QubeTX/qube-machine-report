@@ -10,6 +10,8 @@
 
 ## Active
 
+- [ ] **Release Left/Right controls for settings** - verify the keyboard shortcuts, publish the packages and guides, and upgrade this PC (owner codex) #cfgkeys
+
 ## Done
 
 - [x] **Publish interactive settings in TR-300 5.2.0** - verified the production guides and installed PowerShell interface after the Global MSI upgrade (owner codex) (done 2026-12-01) #configui

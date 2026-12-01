@@ -84,8 +84,18 @@ def exercise_settings(exe, shell, args, cols, rows):
                + "; $rc=$LASTEXITCODE; Write-Output SHELL_AFTER; exit $rc")
     proc = subprocess.Popen([*args, "-Command", program], env=env)
     try:
-        screen = wait_for("> Default report", "Manage auto-run", "Enter")
+        brand = ("QubeTX",) if rows >= 14 else ("TR-300 settings",)
+        screen = wait_for("> Default report", "Manage auto-run", "Up/Down", "Left/Right", "Enter", *brand)
         assert ("QubeTX" in screen) == (rows >= 14)
+        key(0x0d, "\r")
+        choices = wait_for("Full", "Fast", "Current", "> ")
+        original, other = ("Fast", "Full") if "> Fast" in choices else ("Full", "Fast")
+        key(0x27)
+        wait_for("> " + other)
+        key(0x25)
+        wait_for("> " + original)
+        key(0x1b, "\x1b")
+        wait_for("> Default report", "Manage auto-run")
         key(0x28)
         key(0x28)
         wait_for("> Auto-run report mode")
@@ -94,8 +104,13 @@ def exercise_settings(exe, shell, args, cols, rows):
         key(0x1b, "\x1b")
         wait_for("> Auto-run report mode", "Manage auto-run")
         key(0x23)  # End
+        key(0x27)  # Right on the action row must not start removal.
         key(0x0d, "\r")
         wait_for("> Keep installed", "Complete uninstall")
+        key(0x25)  # Left wraps to the last choice, without selecting it.
+        wait_for("> Complete uninstall")
+        key(0x27)
+        wait_for("> Keep installed")
         key(0x0d, "\r")  # Default action is safe.
         wait_for("> Uninstall options", "Manage auto-run")
         if cols >= 80:
