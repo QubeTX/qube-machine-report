@@ -134,14 +134,37 @@ def local(binary):
                                     2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in line)
                         assert cells < width, (width, line)
 
+        # Keep the original 5.0 account preference until the user chooses a new one.
+        config_dir = home / ("Library/Application Support" if os.uname().sysname == "Darwin" else ".config")
+        legacy = config_dir / "tr300" / "startup-full"
+        legacy.parent.mkdir(parents=True, exist_ok=True)
+        legacy.touch()
+        out = terminal([binary, "--startup"], env, (26, 10))
+        assert len(out.splitlines()) > 10 and "UPTIME" in out, out
+        mode_file = legacy.with_name("startup-mode")
+        os.mkfifo(mode_file)
+        out = terminal([binary, "--startup"], env, (26, 10))
+        assert 1 <= len(out.splitlines()) <= 6, out
+        mode_file.unlink()
+
         # A disposable account can change preferences through the same menu users see.
         out = terminal([binary.with_name("report"), "--config"], env,
-                       exchanges=[(CONFIG_CHOICE, b"1\n3\n0\n")])
+                       exchanges=[(CONFIG_CHOICE, b"1\n3\n2\n0\n")])
         assert "default report mode (Fast)" in out and "auto-run report mode (Full)" in out, out
         out = terminal([binary], env, (26, 10))
         assert 1 <= len(out.splitlines()) <= 6, out
-        out = terminal(["bash", "-i"], env, (120, 80), exchanges=EXIT)
-        assert "CPU USAGE" in out, out
+        out = terminal(["bash", "-i"], env, (26, 10), exchanges=EXIT)
+        assert len(out.splitlines()) > 10 and "CPU USAGE" in out and "UPTIME" in out, out
+        out = terminal([binary, "config"], env, exchanges=[(CONFIG_CHOICE, b"3\n3\n0\n")])
+        assert "auto-run report mode (Auto)" in out, out
+        graphical = {**env, "TERM_PROGRAM": "WezTerm", "DISPLAY": ":0"}
+        ssh = {**graphical, "SSH_CONNECTION": "192.0.2.1 12345 192.0.2.2 22"}
+        console = {**graphical, "TERM": "linux"}
+        out = terminal([binary, "--startup"], graphical, (26, 10))
+        assert len(out.splitlines()) > 10 and "CPU USAGE" in out and "UPTIME" in out, out
+        for session in [env, ssh, console]:
+            out = terminal([binary, "--startup"], session, (26, 10))
+            assert 1 <= len(out.splitlines()) <= 6 and "CPU USAGE" not in out, out
         standalone = home / "uninstall-test" / "tr300"
         standalone.parent.mkdir()
         shutil.copy2(binary, standalone)
@@ -152,7 +175,7 @@ def local(binary):
         assert "Are you sure? [y/N]" in out and "Uninstall cancelled." in out, out
         assert standalone.is_file()
         out = terminal([binary, "config"], env,
-                       exchanges=[(CONFIG_CHOICE, b"1\n3\n2\n2\n0\n")])
+                       exchanges=[(CONFIG_CHOICE, b"1\n3\n1\n2\n2\n0\n")])
         assert "default report mode (Full)" in out and "auto-run report mode (Fast)" in out, out
         assert "Manage auto-run (Disabled)" in out, out
         assert "PROCESSOR" not in terminal(["bash", "-i"], env, exchanges=EXIT)
@@ -192,9 +215,10 @@ def remote(ssh_args):
     out = terminal(["ssh", *ssh_args, "-tt", "tr300-fixture"], env, exchanges=EXIT)
     assert out.count("PROCESSOR") == 1 and "SERVER IP" in out and "127.0.0.1" in out, out
     for tty in ["-T", "-tt"]:
-        args = ["ssh", *ssh_args, tty, "tr300-fixture", "printf '%s\\n' REMOTE_COMMAND_OK"]
+        args = ["ssh", *ssh_args, tty, "tr300-fixture",
+                "printf '%s %s %s\\n' REMOTE_COMMAND_OK \"$TERM_PROGRAM\" \"$DISPLAY\""]
         out = terminal(args, env)
-        assert out.strip() == "REMOTE_COMMAND_OK", out
+        assert out.strip() == "REMOTE_COMMAND_OK WezTerm :0", out
     print("Passed OpenSSH PTY login, command without PTY and forced-PTY command")
 
 
@@ -207,5 +231,8 @@ if __name__ == "__main__":
         local(args.path.resolve())
     elif args.mode == "setup":
         install_fixture(Path.home(), args.path.resolve(), os.environ)
+        out = terminal([args.path.resolve(), "config"], os.environ,
+                       exchanges=[(CONFIG_CHOICE, b"3\n3\n0\n")])
+        assert "auto-run report mode (Auto)" in out, out
     else:
         remote(["-F", str(args.path)])

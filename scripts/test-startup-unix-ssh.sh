@@ -66,6 +66,7 @@ PermitRootLogin no
 UsePAM no
 PrintMotd no
 PrintLastLog no
+SetEnv TERM_PROGRAM=WezTerm DISPLAY=:0
 EOF
 printf '[127.0.0.1]:%s %s\n' "$port" "$(cat "$tmp/host.pub")" > "$tmp/known_hosts"
 cat > "$tmp/client.conf" <<EOF

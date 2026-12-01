@@ -106,7 +106,7 @@ operating guidance: https://github.com/RealEmmettS/shaughv-tasks/tree/main/skill
 - Cargo package name: `tr300`
 - Library import path: `tr300`
 - Current crates.io / complete GitHub distribution / working manifest:
-  `5.0.0` / `5.0.0` / `5.0.0`. See the [5.0.0 publication record](docs/agents/handoff/2026-11-28-v5.0.0-terminal-settings.md). Historical v4.4.0 qualification: CI `36084969867` and crates `36084969841` attempt 2,
+  `5.0.0` / `5.0.0` / `5.1.0`. See the [5.0.0 publication record](docs/agents/handoff/2026-11-28-v5.0.0-terminal-settings.md). Historical v4.4.0 qualification: CI `36084969867` and crates `36084969841` attempt 2,
   Release `36085847270`, Windows `36086249950`, private validation
   `36086484931` attempt 2, and Mac publication `36086249996` passed.
 - Prior v4.3.12 distribution ledger: working manifest was `4.3.12` (battery hardening, Windows
@@ -411,8 +411,8 @@ README.md                     # user-facing docs
    - The account's default for interactive table reports without a save request
    - `CollectMode::Full` for other reports and as the factory manual default
 8. Collect system data with `SystemInfo::collect_with_mode(mode)`.
-9. Render with the adaptive startup layout for interactive Fast reports and
-   startup reports. Other reports use `report::generate(...)`.
+9. Render with the adaptive startup layout for interactive Fast reports.
+   Full startup and other reports use `report::generate(...)`.
 10. Print to stdout.
 11. Only when the CLI supplied `-r`/`--report`/`-s`/`--save`, save the full
     table as a collision-safe Markdown report in the OS Downloads directory and
@@ -439,7 +439,7 @@ Current supported flags:
 - `-t, --title <TITLE>` -> custom title
 - `--no-color` -> disables update-flow ANSI styling
 - `-f, --fast` -> fast collection and adaptive layout in interactive terminals
-- `--startup` -> preview the configured adaptive startup report
+- `--startup` -> preview the configured startup report
 - `-r, --report` with visible aliases `-s, --save` -> manually persist a full
   table Markdown report; conflicts with fast/JSON/action modes
 - `--no-save` -> hidden backwards-compatible no-op; reports are not saved by default
@@ -486,10 +486,12 @@ After collection it:
 
 ### Fast mode (`CollectMode::Fast`)
 
-Fast mode avoids slow subprocess-heavy checks. Interactive Fast reports and
-startup hooks share the adaptive renderer. The `--startup` preview and automatic
-hooks use the account's startup mode, which starts at Fast. The interactive
-manual default starts at Full. Both preferences are available through `--config`.
+Fast mode avoids slow subprocess-heavy checks and uses the adaptive renderer
+for interactive reports. The `--startup` preview and automatic hooks use the
+account's startup setting, which starts at Fast. Full prints the regular table.
+Auto picks Full only with local graphical-terminal evidence, with SSH markers
+taking priority. The interactive manual default starts at Full. Both preferences
+are available through `--config`.
 Exact skipped work varies by platform collector, so check
 `src/collectors/platform/{linux,macos,windows}.rs` before changing fast-mode behavior.
 

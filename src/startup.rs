@@ -1,14 +1,87 @@
-//! Adaptive reporting for interactive terminals. Startup preferences and shell
+//! Startup reporting for interactive terminals. Startup preferences and shell
 //! nesting checks apply to automatic hooks.
 
 use std::io::{self, IsTerminal, Write};
-use tr300::{install, report, CollectMode, Config, Result, SystemInfo};
+use tr300::{install, preferences::StartupMode, report, CollectMode, Config, Result, SystemInfo};
 
 pub(super) fn is_interactive() -> bool {
     io::stdin().is_terminal() && io::stdout().is_terminal()
 }
 
-pub(super) fn run(config: &Config, hook: bool, mode: CollectMode) -> Result<bool> {
+pub(super) fn configured_mode() -> CollectMode {
+    StartupMode::load()
+        .unwrap_or(StartupMode::Fast)
+        .fixed_mode()
+        .unwrap_or_else(|| {
+            #[cfg(target_os = "linux")]
+            let linux_pty = Some(
+                std::fs::read_link("/proc/self/fd/0")
+                    .is_ok_and(|path| path.starts_with("/dev/pts")),
+            );
+            #[cfg(not(target_os = "linux"))]
+            let linux_pty = None;
+            automatic_mode(|name| std::env::var(name).ok(), linux_pty)
+        })
+}
+
+fn automatic_mode(env: impl Fn(&str) -> Option<String>, linux_pty: Option<bool>) -> CollectMode {
+    let present = |name: &str| env(name).is_some_and(|value| !value.trim().is_empty());
+    // An SSH session can inherit desktop signals or have a forwarded X display.
+    if ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"]
+        .into_iter()
+        .any(present)
+        || linux_pty == Some(false)
+        || env("TERM").is_some_and(|value| matches!(value.as_str(), "linux" | "dumb"))
+    {
+        return CollectMode::Fast;
+    }
+
+    let graphical_terminal = present("WT_SESSION")
+        || ["TERM_PROGRAM", "LC_TERMINAL", "__CFBundleIdentifier"]
+            .into_iter()
+            .any(|name| {
+                env(name).is_some_and(|value| {
+                    matches!(
+                        value.as_str(),
+                        "Apple_Terminal"
+                            | "com.apple.Terminal"
+                            | "iTerm.app"
+                            | "iTerm2"
+                            | "com.googlecode.iterm2"
+                            | "vscode"
+                            | "com.microsoft.VSCode"
+                            | "WarpTerminal"
+                            | "dev.warp.Warp-Stable"
+                            | "WezTerm"
+                            | "com.github.wez.wezterm"
+                            | "ghostty"
+                            | "com.mitchellh.ghostty"
+                    )
+                })
+            })
+        || (linux_pty == Some(true)
+            && (present("WAYLAND_DISPLAY")
+                || env("DISPLAY").is_some_and(|value| local_display(&value))));
+    if graphical_terminal {
+        CollectMode::Full
+    } else {
+        CollectMode::Fast
+    }
+}
+
+fn local_display(value: &str) -> bool {
+    [":", "unix:", "unix/:"]
+        .into_iter()
+        .find_map(|prefix| value.strip_prefix(prefix))
+        .and_then(|value| value.split('.').next())
+        .is_some_and(|number| number.parse::<u16>().is_ok())
+}
+
+pub(super) fn run(
+    config: &Config,
+    hook: bool,
+    select_mode: impl FnOnce() -> CollectMode,
+) -> Result<bool> {
     if hook && install::startup_disabled().unwrap_or(true) {
         return Ok(false);
     }
@@ -18,6 +91,7 @@ pub(super) fn run(config: &Config, hook: bool, mode: CollectMode) -> Result<bool
     }
     #[cfg(not(windows))]
     let _ = hook;
+    let mode = select_mode();
     let info = SystemInfo::collect_with_mode(mode)?;
     #[cfg(windows)]
     let info = {
@@ -27,7 +101,11 @@ pub(super) fn run(config: &Config, hook: bool, mode: CollectMode) -> Result<bool
         }
         info
     };
-    let output = report::generate_startup(&info, config, viewport());
+    let output = if mode == CollectMode::Fast {
+        report::generate_startup(&info, config, viewport())
+    } else {
+        report::generate(&info, config)
+    };
     if output.is_empty() {
         return Ok(false);
     }
@@ -193,6 +271,67 @@ mod windows {
                     .collect::<Vec<_>>();
                 assert_eq!(interactive_arguments(name, &args), allowed);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn detect(vars: &[(&str, &str)], linux_pty: Option<bool>) -> CollectMode {
+        automatic_mode(
+            |key| {
+                vars.iter()
+                    .find(|(name, _)| *name == key)
+                    .map(|(_, value)| value.to_string())
+            },
+            linux_pty,
+        )
+    }
+
+    #[test]
+    fn auto_needs_local_graphical_terminal_evidence() {
+        assert_eq!(
+            detect(&[("TERM", "xterm-256color")], None),
+            CollectMode::Fast
+        );
+        assert_eq!(
+            detect(&[("WT_SESSION", "session")], None),
+            CollectMode::Full
+        );
+        assert_eq!(
+            detect(&[("TERM_PROGRAM", "Apple_Terminal")], None),
+            CollectMode::Full
+        );
+        for signal in [("DISPLAY", ":0"), ("WAYLAND_DISPLAY", "wayland-0")] {
+            assert_eq!(detect(&[signal], Some(true)), CollectMode::Full);
+            assert_eq!(detect(&[signal], Some(false)), CollectMode::Fast);
+        }
+        assert_eq!(
+            detect(&[("DISPLAY", "localhost:10.0")], Some(true)),
+            CollectMode::Fast
+        );
+        assert_eq!(
+            detect(
+                &[("TERM", "linux"), ("WT_SESSION", "inherited")],
+                Some(true)
+            ),
+            CollectMode::Fast
+        );
+    }
+
+    #[test]
+    fn ssh_overrides_forwarded_or_inherited_graphical_signals() {
+        for variable in ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"] {
+            let vars = [
+                (variable, "ssh"),
+                ("DISPLAY", "localhost:10.0"),
+                ("WT_SESSION", "inherited"),
+                ("TERM_PROGRAM", "Apple_Terminal"),
+            ];
+            assert_eq!(detect(&vars, Some(true)), CollectMode::Fast);
+            assert_eq!(detect(&vars, None), CollectMode::Fast);
         }
     }
 }

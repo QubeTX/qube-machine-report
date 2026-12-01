@@ -10,7 +10,11 @@
 
 ## Active
 
+- [ ] **Publish session-aware startup in TR-300 5.1.0** - qualify PR 53, verify public packages, deploy the guides and upgrade this workstation (owner codex) #rel510
+
 ## Done
+
+- [x] **Choose startup reports by terminal session** - verified Full and Auto in the draft PR, with matching installation and startup guide updates (owner codex) (done 2026-11-29) #autostart
 
 - [x] **Release adaptive fast reports and terminal settings** - TR-300 5.0.0 is public, the documentation is live, and the workstation upgrade is verified (owner codex) (done 2026-11-28) #fitfast
   - [x] Verify CLI aliases, viewport behavior, preferences, and uninstall confirmation

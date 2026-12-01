@@ -291,7 +291,8 @@ etc.) — keep all surfaces working when refactoring.
 
 `tr300 install` and `report install` configure optional guarded shell auto-run;
 neither is required to make `report` available on PATH. Current profile blocks
-request the adaptive startup report and contain no alias definition. Rewriting an owned
+request the configured startup report. Fast fits the terminal and Full prints every row.
+Auto chooses between them using the current session. Profile blocks contain no alias definition. Rewriting an owned
 legacy TR-300 block retires its old alias, while foreign aliases/functions are
 preserved and produce a shadowing warning when detected. Complete uninstall
 removes both commands only with matching ownership evidence; an old
