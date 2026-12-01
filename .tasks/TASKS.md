@@ -10,7 +10,7 @@
 
 ## Active
 
-- [ ] **Release Left/Right controls for settings** - verify the keyboard shortcuts, publish the packages and guides, and upgrade this PC (owner codex) #cfgkeys
+- [ ] **Finish the TR-300 5.3.0 workstation upgrade** - public release and production guides verified, waiting for Windows administrator approval (owner codex) #cfgkeys
 
 ## Done
 
