@@ -1,9 +1,12 @@
 use super::{Action, Item, Menu, Page};
 use crossterm::{
-    cursor::{Hide, Show},
+    cursor::{Hide, MoveTo, Show},
     event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
     execute,
-    terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
+    terminal::{
+        disable_raw_mode, enable_raw_mode, Clear, ClearType, EnterAlternateScreen,
+        LeaveAlternateScreen,
+    },
 };
 use ratatui::{
     backend::CrosstermBackend,
@@ -29,10 +32,18 @@ impl ScreenGuard {
         #[cfg(windows)]
         let modes = {
             use crossterm_winapi::{ConsoleMode, Handle};
-            let input = ConsoleMode::from(Handle::current_in_handle()?);
-            let output = ConsoleMode::from(Handle::current_out_handle()?);
-            let flags = (input.mode()?, output.mode()?);
-            [(input, flags.0), (output, flags.1)]
+            // MSYS/Cygwin terminals can have interactive pipes and an unrelated
+            // CONOUT$. Use the actual standard handles to choose the interface.
+            let snapshot = |handle: io::Result<Handle>| -> io::Result<_> {
+                let console = ConsoleMode::from(handle?);
+                let flags = console.mode()?;
+                Ok((console, flags))
+            };
+            let unsupported = |err| io::Error::new(io::ErrorKind::Unsupported, err);
+            [
+                snapshot(Handle::input_handle()).map_err(unsupported)?,
+                snapshot(Handle::output_handle()).map_err(unsupported)?,
+            ]
         };
         enable_raw_mode()?;
         let mut guard = Self {
@@ -60,9 +71,11 @@ impl ScreenGuard {
             }
             input.set_mode(input.mode()? | ENABLE_WINDOW_INPUT)?;
         }
-        execute!(io::stdout(), EnterAlternateScreen)?;
         guard.alternate = true;
-        execute!(io::stdout(), Hide)?;
+        execute!(io::stdout(), EnterAlternateScreen)?;
+        // We own the alternate screen. Clearing it directly avoids asking an
+        // SSH terminal for a cursor-position reply before drawing the first frame.
+        execute!(io::stdout(), Hide, Clear(ClearType::All), MoveTo(0, 0))?;
         Ok(guard)
     }
 }
@@ -87,7 +100,6 @@ pub(super) fn run(menu: &mut Menu, colors: bool) -> Result<Action> {
         Err(err) => return Err(err.into()),
     };
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
-    terminal.clear()?;
     loop {
         let items = menu.items();
         terminal.draw(|frame| draw(frame, menu, &items, colors))?;
