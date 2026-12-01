@@ -85,7 +85,7 @@ def exercise_settings(exe, shell, args, cols, rows):
     proc = subprocess.Popen([*args, "-Command", program], env=env)
     try:
         brand = ("QubeTX",) if rows >= 14 else ("TR-300 settings",)
-        screen = wait_for("> Default report", "Manage auto-run", "Enter", *brand)
+        screen = wait_for("> Default report", "Manage auto-run", "Up/Down", "Left/Right", "Enter", *brand)
         assert ("QubeTX" in screen) == (rows >= 14)
         key(0x0d, "\r")
         choices = wait_for("Full", "Fast", "Current", "> ")

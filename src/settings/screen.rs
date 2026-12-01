@@ -223,11 +223,12 @@ fn draw(frame: &mut Frame, menu: &Menu, items: &[Item], colors: bool) {
         );
     }
     if footer_height != 0 {
-        let controls = match (width >= 49, menu.page) {
-            (true, Page::Settings) => "Up/Down Move   Left/Right Cycle   Enter   Esc Exit",
-            (true, _) => "Arrows Move   Enter Select   Esc Back",
-            (false, Page::Settings) => "Left/Right Cycle  Enter  Esc",
-            (false, _) => "Arrows Move  Enter  Esc",
+        let controls = match menu.page {
+            Page::Settings if width >= 50 => "Up/Down Move   Left/Right Cycle   Enter   Esc Exit",
+            Page::Settings if width >= 28 => "Up/Down Left/Right Enter Esc",
+            Page::Settings => "Up/Dn Lt/Rt Enter Esc",
+            _ if width >= 37 => "Arrows Move   Enter Select   Esc Back",
+            _ => "Arrows Move  Enter  Esc",
         };
         frame.render_widget(
             Paragraph::new(controls).style(accent),
