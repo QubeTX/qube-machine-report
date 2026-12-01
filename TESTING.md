@@ -9,7 +9,7 @@ as passed.
 
 ### v5.3.0 — Left and Right in settings (2026-12-01)
 
-The Unix terminal tests exercise immediate report-mode changes, wraparound, persistence after reopening, and Enter selection. The Windows console fixture checks both directions in report and uninstall lists.
+The Unix terminal tests exercise immediate report-mode changes, wraparound, persistence after reopening, and Enter selection. The Windows console fixture checks both directions in report and uninstall lists. The Windows workspace passed 257 tests. All 34 published assets passed checksum verification. The public Windows archive passed Left/Right persistence tests on this PC in Windows PowerShell 5.1 and PowerShell 7. The workstation Global MSI upgrade awaits administrator approval. The production website and docs reference the exact release. See the [5.3.0 publication record](docs/agents/handoff/2026-12-01-v5.3.0-settings-arrow-keys.md).
 
 ### v5.2.0 — Interactive terminal settings (2026-12-01)
 
