@@ -2,7 +2,7 @@
 
 ## Status
 
-Full startup and Auto are implemented and verified in [draft PR 53](https://github.com/QubeTX/qube-machine-report/pull/53). The website changes are prepared in the local website branch `codex/tr300-session-aware-startup-docs`.
+Full startup and Auto shipped in 5.1.0. See the [publication record](../../docs/agents/handoff/2026-12-01-v5.1.0-session-aware-startup.md).
 
 ## Verification
 
