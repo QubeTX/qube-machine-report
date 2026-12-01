@@ -29,7 +29,7 @@ Upgrading from 4.x:
 pub enum Action {
     Update,
     Install,
-    /// Open the interactive configuration menu.
+    /// Open terminal settings (arrow keys, Enter to select, Esc to go back).
     Config,
     /// Run a fast report that fits the current interactive terminal.
     Fast,
@@ -110,7 +110,7 @@ pub struct Cli {
     #[arg(long, conflicts_with_all = ["update", "install", "action"])]
     pub uninstall: bool,
 
-    /// Open the interactive configuration menu
+    /// Open terminal settings (arrow keys, Enter to select, Esc to go back)
     #[arg(long, conflicts_with_all = ["action", "install", "update", "uninstall", "fast", "json", "save_report", "startup", "startup_hook"])]
     pub config: bool,
 

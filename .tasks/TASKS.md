@@ -10,6 +10,8 @@
 
 ## Active
 
+- [ ] **Make TR-300 settings a full-screen terminal interface** - keyboard navigation, responsive ASCII artwork and native PowerShell verification (owner codex) #configui
+
 ## Done
 
 - [x] **Publish session-aware startup in TR-300 5.1.0** - verified public packages, production guides and the Global MSI upgrade (owner codex) (done 2026-12-01) #rel510

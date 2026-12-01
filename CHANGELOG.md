@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.2.0] - 2026-12-01
+
+### Changed
+
+- Open a full-screen, keyboard-driven account settings menu with `tr300 config` or `report --config`. Small terminals get a compact layout. Complete uninstall retains its separate path confirmation.
+
 ## [5.1.0] - 2026-11-30
 
 ### Added

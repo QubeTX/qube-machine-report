@@ -11,6 +11,12 @@ file is the user-facing summary.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.2.0] - 2026-12-01
+
+### Changed
+
+- Use the arrow keys in terminal settings to see your current choices and change what runs when you open a terminal. Press Esc to return to your shell.
+
 ## [5.1.0] - 2026-11-30
 
 ### Added

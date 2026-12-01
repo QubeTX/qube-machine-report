@@ -7,6 +7,10 @@ as passed.
 
 ## Per-version verification log
 
+### v5.2.0 — Interactive terminal settings (2026-12-01)
+
+The Windows console fixture opens the settings screen through Windows PowerShell and PowerShell 7 at 80x25 and 42x12. It navigates the startup and uninstall settings and checks that exiting restores the shell screen. The Unix PTY fixture covers preference changes, auto-run enrollment, and the separate path-specific confirmation for complete uninstall.
+
 ### v5.1.0 — Session-aware startup (2026-11-30)
 
 The five-platform [feature CI](https://github.com/QubeTX/qube-machine-report/actions/runs/46324401850) passed. Native Unix terminal tests cover complete Full output in a short window, Fast on an SSH login with graphical environment variables set on the test server, and fallback behavior for unknown terminals. The Windows workspace passed 257 tests. All 34 public assets passed checksum verification. Both Windows commands matched the public archive after the Global MSI upgrade. The website and docs link to the exact release. See the [5.1.0 publication record](docs/agents/handoff/2026-12-01-v5.1.0-session-aware-startup.md).

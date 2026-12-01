@@ -409,8 +409,10 @@ and `report(1)`.
 ### Terminal settings
 
 Run `tr300 --config`, `tr300 config`, `report --config`, or `report config`
-to open the settings menu. Settings are saved for your account as you change
-them.
+to open the full-screen settings menu. Move with the arrow keys and press
+Enter to choose. Esc goes back or closes the menu, and `q` exits from any
+screen. Changes are saved for your account when you select a value. Terminals
+configured with `TERM=dumb` use numbered prompts.
 
 - **Default report** starts at Full and can be switched to Fast for interactive
   runs of `tr300` and `report`. Choose **Show a full report** for a one-time full table.

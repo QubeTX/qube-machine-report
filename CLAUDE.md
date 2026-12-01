@@ -389,8 +389,10 @@ Windows-specific accuracy rules are extensive — load the **`windows-accuracy`*
 
 `-f`, `--fast`, and `fast` skip slow optional probes and use the startup renderer
 for interactive tables. `tr300` and `report` start with Full for manual runs and
-Fast for auto-run. The account's `--config` menu controls both preferences and
-auto-run enrollment. What Fast skips varies by platform collector.
+Fast for auto-run. The account's `--config` screen controls both preferences and
+auto-run enrollment. Settings use Ratatui with arrow keys, Enter and Esc and
+restore the shell before printing reports or asking for uninstall confirmation.
+What Fast skips varies by platform collector.
 
 Thermal rows (`CPU TEMP` / `GPU TEMP`) render in both modes when trusted data
 exists. Linux uses pure sysfs, chooses the hottest valid sensor deterministically
