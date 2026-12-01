@@ -334,9 +334,10 @@ in parallel, merges platform enrichments, then `src/report.rs` renders table,
 JSON, or Markdown output. The terminal table remains 51 display columns wide
 and uses `unicode-width` for alignment.
 
-`CollectMode::Fast` is the shell-startup path. It keeps quick native/environment
-facts and skips slow optional probes. The installed profile block invokes
-the adaptive startup renderer; explicit `report --fast` keeps the normal table and bare commands use full mode. Optional
+Shell startup defaults to Fast. It skips slow optional probes and fits the
+interactive terminal, as does `report --fast`. Full prints the complete table.
+Auto selects Full in recognized local graphical terminals and Fast over SSH,
+on text consoles, and in unknown sessions. Manual reports default to Full. Optional
 collector failure is represented as absence, not a fabricated value or a whole
 report failure.
 
