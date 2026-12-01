@@ -2,12 +2,13 @@
 
 ## Status
 
-The settings screen is available in [draft PR 55](https://github.com/QubeTX/qube-machine-report/pull/55). PowerShell and short-window navigation checks passed locally.
+The settings screen is available in [PR 55](https://github.com/QubeTX/qube-machine-report/pull/55). PowerShell and short-window navigation checks passed locally.
 
 ## Verification
 
 - [ ] Check navigation, settings persistence, terminal restoration and uninstall cancellation.
 - [ ] Exercise the screen from Windows PowerShell and PowerShell 7 and check Unix terminal behavior.
+- [ ] Publish the release, deploy the guides and verify the installed settings screen.
 
 ## Activity
 
