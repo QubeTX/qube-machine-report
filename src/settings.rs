@@ -92,11 +92,11 @@ impl Menu {
         })
     }
 
-    fn items(&self) -> Vec<Item> {
+    fn items(&self, page: Page) -> Vec<Item> {
         use Action::*;
         let entry = Item::new;
         let current = |active| if active { "Current" } else { "" };
-        match self.page {
+        match page {
             Page::Settings => vec![
                 entry(
                     "Default report",
@@ -200,6 +200,38 @@ impl Menu {
         self.selected = self.home_row;
     }
 
+    fn cycle(&mut self, action: Action, forward: bool, count: usize) -> Option<Action> {
+        let adjacent = |index: usize, len: usize| {
+            if forward {
+                (index + 1) % len
+            } else {
+                (index + len - 1) % len
+            }
+        };
+        if self.page != Page::Settings {
+            self.selected = adjacent(self.selected, count);
+            self.notice.clear();
+            return None;
+        }
+        match action {
+            Action::Open(page @ (Page::Manual | Page::Startup)) => {
+                let choices = self.items(page);
+                let current = choices.iter().position(|item| item.value == "Current")?;
+                self.home_row = self.selected;
+                Some(choices[adjacent(current, choices.len())].action)
+            }
+            Action::Open(Page::Enrollment) => {
+                // Editing shell integration requires an explicit selection.
+                self.home_row = self.selected;
+                self.page = Page::Enrollment;
+                self.selected = usize::from(!self.disabled);
+                self.notice.clear();
+                None
+            }
+            _ => None,
+        }
+    }
+
     // File changes go through the same per-account operations as the CLI.
     // Hand actions that print to the shell back to the caller after screen restoration.
     fn choose(&mut self, action: Action) -> Result<Option<Action>> {
@@ -208,7 +240,7 @@ impl Menu {
                 self.home_row = self.selected;
                 self.page = page;
                 self.selected = self
-                    .items()
+                    .items(page)
                     .iter()
                     .position(|i| i.value == "Current")
                     .unwrap_or(0);
@@ -237,7 +269,7 @@ impl Menu {
 
     fn plain(&mut self) -> Result<Action> {
         loop {
-            let items = self.items();
+            let items = self.items(self.page);
             println!("\nTR-300 / {}", self.page.title());
             for (i, item) in items.iter().enumerate() {
                 println!("  {}. {} {}", i + 1, item.label, item.value);

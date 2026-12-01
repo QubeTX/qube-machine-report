@@ -106,7 +106,7 @@ operating guidance: https://github.com/RealEmmettS/shaughv-tasks/tree/main/skill
 - Cargo package name: `tr300`
 - Library import path: `tr300`
 - Current crates.io / complete GitHub distribution / working manifest:
-  `5.2.0` / `5.2.0` / `5.2.0`. See the [5.2.0 publication record](docs/agents/handoff/2026-12-01-v5.2.0-interactive-settings.md). Historical v4.4.0 qualification: CI `36084969867` and crates `36084969841` attempt 2,
+  `5.2.0` / `5.2.0` / `5.3.0`. See the [5.2.0 publication record](docs/agents/handoff/2026-12-01-v5.2.0-interactive-settings.md). Historical v4.4.0 qualification: CI `36084969867` and crates `36084969841` attempt 2,
   Release `36085847270`, Windows `36086249950`, private validation
   `36086484931` attempt 2, and Mac publication `36086249996` passed.
 - Prior v4.3.12 distribution ledger: working manifest was `4.3.12` (battery hardening, Windows
@@ -434,7 +434,7 @@ Current supported flags:
 - `--json` -> JSON output
 - `--install` -> configure the optional shell auto-run block
 - `--uninstall` -> interactive uninstall path
-- `--config` -> full-screen account settings with arrow keys, Enter and Esc.
+- `--config` -> full-screen account settings. Left/Right cycles report modes in place. Enter opens choices, and Esc goes back.
   `TERM=dumb` uses numbered prompts. Complete removal uses the shared
   path-specific confirmation after the settings screen closes.
 - `--update` -> self-update from GitHub releases

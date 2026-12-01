@@ -5,7 +5,7 @@
 > `docs/architecture-decisions.md`.
 
 **Last updated:** 2026-12-01
-**Complete public GitHub distribution / crates.io / working manifest:** 5.2.0 / 5.2.0 / 5.2.0
+**Complete public GitHub distribution / crates.io / working manifest:** 5.2.0 / 5.2.0 / 5.3.0
 
 TR-300 **5.2.0** is the current public GitHub release and unyanked crate. The public distribution contains 34 verified assets. [5.2.0 publication record](docs/agents/handoff/2026-12-01-v5.2.0-interactive-settings.md) The preceding [5.1.0 release](docs/agents/handoff/2026-12-01-v5.1.0-session-aware-startup.md) introduced session-aware startup reports.
 

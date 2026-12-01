@@ -7,6 +7,10 @@ as passed.
 
 ## Per-version verification log
 
+### v5.3.0 — Left and Right in settings (2026-12-01)
+
+The Unix terminal tests exercise immediate report-mode changes, wraparound, persistence after reopening, and Enter selection. The Windows console fixture checks both directions in report and uninstall lists.
+
 ### v5.2.0 — Interactive terminal settings (2026-12-01)
 
 The Windows console fixture opens the settings screen through Windows PowerShell and PowerShell 7 at 80x25 and 42x12. It navigates the startup and uninstall settings and checks that exiting restores the shell screen. The Unix PTY fixture covers preference changes, auto-run enrollment, and the separate path-specific confirmation for complete uninstall. The Windows workspace passed 257 tests. All 34 published assets passed checksum verification. The installed settings screen passed in both PowerShell hosts after the Global MSI upgrade. The production website and docs reference the exact release. See the [5.2.0 publication record](docs/agents/handoff/2026-12-01-v5.2.0-interactive-settings.md).
