@@ -10,9 +10,9 @@
 
 ## Active
 
-- [ ] **Publish session-aware startup in TR-300 5.1.0** - qualify PR 53, verify public packages, deploy the guides and upgrade this workstation (owner codex) #rel510
-
 ## Done
+
+- [x] **Publish session-aware startup in TR-300 5.1.0** - verified public packages, production guides and the Global MSI upgrade (owner codex) (done 2026-12-01) #rel510
 
 - [x] **Choose startup reports by terminal session** - verified Full and Auto in the draft PR, with matching installation and startup guide updates (owner codex) (done 2026-11-29) #autostart
 

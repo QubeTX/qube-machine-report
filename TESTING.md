@@ -9,7 +9,7 @@ as passed.
 
 ### v5.1.0 — Session-aware startup (2026-11-30)
 
-The five-platform [feature CI](https://github.com/QubeTX/qube-machine-report/actions/runs/46324401850) passed. Native Unix terminal tests cover complete Full output in a short window, Fast on an SSH login with graphical environment variables set on the test server, and fallback behavior for unknown terminals. The release candidate keeps Fast as the startup default.
+The five-platform [feature CI](https://github.com/QubeTX/qube-machine-report/actions/runs/46324401850) passed. Native Unix terminal tests cover complete Full output in a short window, Fast on an SSH login with graphical environment variables set on the test server, and fallback behavior for unknown terminals. The Windows workspace passed 257 tests. All 34 public assets passed checksum verification. Both Windows commands matched the public archive after the Global MSI upgrade. The website and docs link to the exact release. See the [5.1.0 publication record](docs/agents/handoff/2026-12-01-v5.1.0-session-aware-startup.md).
 
 ### v5.0.0 — Adaptive Fast reports and terminal settings (2026-11-28)
 

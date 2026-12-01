@@ -12,9 +12,9 @@ Companion docs:
 - [`docs/agents/handoff/2026-07-14-002-v4-release-and-personal-fleet-continuation.md`](./docs/agents/handoff/2026-07-14-002-v4-release-and-personal-fleet-continuation.md) — historical v4 release ledger, enforced Mac freeze, and personal-fleet continuation.
 - [`docs/agents/handoff/2026-07-14-001-macos-hardening-alienware-continuation.md`](./docs/agents/handoff/2026-07-14-001-macos-hardening-alienware-continuation.md) — historical Mac/shared implementation checkpoint.
 
-Last verified against source: 2026-11-28
+Last verified against source: 2026-12-01
 
-TR-300 **5.0.0** is the current public GitHub release and unyanked crate. The tag points to `76c732c56e9445b0e98a9bf2c37c367943f1deed`. The public distribution contains 34 verified assets. [5.0.0 publication record](docs/agents/handoff/2026-11-28-v5.0.0-terminal-settings.md)
+TR-300 **5.1.0** is the current public GitHub release and unyanked crate. The public distribution contains 34 verified assets. [5.1.0 publication record](docs/agents/handoff/2026-12-01-v5.1.0-session-aware-startup.md) The immutable tag points to `168797cf48bcd85fb596cc1363fb8e2d60f4c131`.
 
 The historical security release was **v4.4.4**,
 immutable source/tag `9f5110a3e8665f5fa2eb2e1744778c8025dc241f`. Public release
@@ -106,7 +106,7 @@ operating guidance: https://github.com/RealEmmettS/shaughv-tasks/tree/main/skill
 - Cargo package name: `tr300`
 - Library import path: `tr300`
 - Current crates.io / complete GitHub distribution / working manifest:
-  `5.0.0` / `5.0.0` / `5.1.0`. See the [5.0.0 publication record](docs/agents/handoff/2026-11-28-v5.0.0-terminal-settings.md). Historical v4.4.0 qualification: CI `36084969867` and crates `36084969841` attempt 2,
+  `5.1.0` / `5.1.0` / `5.1.0`. See the [5.1.0 publication record](docs/agents/handoff/2026-12-01-v5.1.0-session-aware-startup.md). Historical v4.4.0 qualification: CI `36084969867` and crates `36084969841` attempt 2,
   Release `36085847270`, Windows `36086249950`, private validation
   `36086484931` attempt 2, and Mac publication `36086249996` passed.
 - Prior v4.3.12 distribution ledger: working manifest was `4.3.12` (battery hardening, Windows
