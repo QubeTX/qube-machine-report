@@ -7,6 +7,10 @@ as passed.
 
 ## Per-version verification log
 
+### v5.1.0 — Session-aware startup (2026-11-30)
+
+The five-platform [feature CI](https://github.com/QubeTX/qube-machine-report/actions/runs/46324401850) passed. Native Unix terminal tests cover complete Full output in a short window, Fast on a terminal-only SSH login to a graphical host, and fallback behavior for unknown terminals. The release candidate keeps Fast as the startup default.
+
 ### v5.0.0 — Adaptive Fast reports and terminal settings (2026-11-28)
 
 The Windows workspace passed 254 tests. The native console fixture verified
