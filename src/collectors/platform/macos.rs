@@ -10,6 +10,7 @@ use std::path::Path;
 pub fn collect(mode: CollectMode) -> PlatformInfo {
     let translated = is_rosetta_translated();
     if mode == CollectMode::Fast {
+        let gpu_readings = crate::gpu::collect(crate::gpu::Depth::Summary(mode));
         return PlatformInfo {
             os_build: get_macos_build(),
             macos_codename: get_macos_codename(), // Fast: sw_vers is quick
@@ -18,7 +19,8 @@ pub fn collect(mode: CollectMode) -> PlatformInfo {
             desktop_environment: Some("Aqua".to_string()),
             display_server: Some("Quartz".to_string()),
             windows_edition: None,
-            gpus: get_gpus_fast(), // ioreg is fast (~20-40ms) vs system_profiler (~1-2s)
+            gpus: gpu_readings.iter().map(|gpu| gpu.name.clone()).collect(),
+            gpu_readings,
             architecture: get_architecture(translated),
             machine_model: get_machine_model(),
             cpu_core_topology: get_core_topology(),
@@ -66,6 +68,10 @@ pub fn collect(mode: CollectMode) -> PlatformInfo {
         display_server: Some("Quartz".to_string()),
         windows_edition: None,
         gpus,
+        gpu_readings: snapshot
+            .as_ref()
+            .map(crate::gpu::macos::parse)
+            .unwrap_or_default(),
         architecture: get_architecture(translated),
         machine_model,
         cpu_core_topology: get_core_topology(),
@@ -331,7 +337,7 @@ fn parse_machine_model(snapshot: &serde_json::Value) -> Option<String> {
 }
 
 /// Get GPU names quickly using ioreg (fast, ~20-40ms vs system_profiler ~1-2s)
-fn get_gpus_fast() -> Vec<String> {
+pub(crate) fn get_gpus_fast() -> Vec<String> {
     let mut gpus = Vec::new();
 
     // Try ioreg for discrete/integrated GPUs

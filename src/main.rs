@@ -58,6 +58,18 @@ fn main() -> Result<()> {
     #[cfg(windows)]
     let _cp_guard = enable_utf8_console();
 
+    if action == Some(Action::Gpu) {
+        if cli.fast {
+            Cli::command()
+                .error(
+                    clap::error::ErrorKind::ArgumentConflict,
+                    "gpu cannot be combined with --fast",
+                )
+                .exit();
+        }
+        return tr300::gpu::write_report(&config, std::io::stdout().lock());
+    }
+
     match action {
         Some(Action::ConfigureStartupUser) => return install::configure_startup_user(),
         Some(Action::ConfigureStartupAccount) => return install::windows_account_startup(true),

@@ -140,7 +140,20 @@ fn visit_table_rows(
     }
 
     // GPU display: if ≤3 GPUs, show each on own row; if >3, show as compact list
-    if !info.gpus.is_empty() {
+    if info.gpu_readings.len() > 3 {
+        let value = gpu_line(&info.gpu_readings, data_width, config.is_ascii(), " | ");
+        emit(Some(("GPUs", &value)));
+    } else if !info.gpu_readings.is_empty() {
+        for (i, gpu) in info.gpu_readings.iter().enumerate() {
+            let label = if info.gpu_readings.len() == 1 {
+                "GPU".into()
+            } else {
+                format!("GPU {}", i + 1)
+            };
+            let value = gpu_line(std::slice::from_ref(gpu), data_width, config.is_ascii(), "");
+            emit(Some((&label, &value)));
+        }
+    } else if !info.gpus.is_empty() {
         if info.gpus.len() <= 3 {
             for (i, gpu) in info.gpus.iter().enumerate() {
                 let label = if info.gpus.len() == 1 {
@@ -182,7 +195,7 @@ fn visit_table_rows(
             &format_temperature(cpu_temp, config.is_ascii()),
         )));
     }
-    if let Some(gpu_temp) = info.gpu_temp_celsius.filter(|t| t.is_finite()) {
+    if let Some(gpu_temp) = separate_gpu_temperature(info) {
         emit(Some((
             "GPU TEMP",
             &format_temperature(gpu_temp, config.is_ascii()),
@@ -286,6 +299,85 @@ fn format_temperature(celsius: f64, ascii: bool) -> String {
     }
 }
 
+fn separate_gpu_temperature(info: &SystemInfo) -> Option<f64> {
+    // The legacy scalar can be the hottest of several sensors. Never attach
+    // it to an adapter without an identity match.
+    info.gpu_temp_celsius.filter(|t| {
+        t.is_finite()
+            && !info
+                .gpu_readings
+                .iter()
+                .any(|gpu| gpu.temperature_c == Some(*t))
+    })
+}
+
+fn gpu_line(gpus: &[crate::gpu::Adapter], width: usize, ascii: bool, separator: &str) -> String {
+    use unicode_width::UnicodeWidthStr;
+    if gpus.is_empty() || width == 0 {
+        return String::new();
+    }
+    let mut shown = gpus.len();
+    let (share, overflow) = loop {
+        let overflow = if shown < gpus.len() {
+            format!(" +{}", gpus.len() - shown)
+        } else {
+            String::new()
+        };
+        let separators = separator.width() * (shown - 1);
+        let share = width.saturating_sub(separators + overflow.width()) / shown;
+        if shown == 1 || share >= 13 {
+            break (share, overflow);
+        }
+        shown -= 1;
+    };
+    let mut visible: Vec<_> = gpus.iter().collect();
+    if shown < gpus.len() {
+        // If the pane only fits one adapter, prefer the one doing measured work.
+        visible.sort_by(|a, b| {
+            b.utilization_percent
+                .partial_cmp(&a.utilization_percent)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+    }
+    let mut parts = Vec::with_capacity(shown);
+    for gpu in visible.into_iter().take(shown) {
+        let load = gpu
+            .utilization_percent
+            .map(|v| format!(" {v:.0}%"))
+            .unwrap_or_default();
+        let temp = gpu
+            .temperature_c
+            .map(|v| format!(" {}", format_temperature(v, ascii)))
+            .unwrap_or_default();
+        let shortened = gpu
+            .name
+            .replace("NVIDIA GeForce ", "")
+            .replace(" Laptop GPU", "")
+            .replace("Intel(R) ", "Intel ")
+            .replace("(TM)", "")
+            .replace("Arc Graphics", "Arc");
+        let name = if gpu.name.width() + load.width() + temp.width() <= share {
+            &gpu.name
+        } else {
+            &shortened
+        };
+        let min_name = name.width().min(8);
+        let load = if min_name + load.width() <= share {
+            load.as_str()
+        } else {
+            ""
+        };
+        let temp = if min_name + load.width() + temp.width() <= share {
+            temp.as_str()
+        } else {
+            ""
+        };
+        let name_width = share.saturating_sub(load.width() + temp.width());
+        parts.push(format!("{}{load}{temp}", startup::fit(name, name_width)));
+    }
+    startup::fit(&format!("{}{overflow}", parts.join(separator)), width)
+}
+
 /// Decide whether the elevation-tier footer hint should appear under the table.
 /// Extracted so the gate is unit-testable independently from rendering.
 pub(crate) fn should_render_elevation_footer(
@@ -387,6 +479,10 @@ fn generate_json(info: &SystemInfo) -> String {
             "temperature_c": info.cpu_temp_celsius.and_then(finite),
             "gpu_temperature_c": info.gpu_temp_celsius.and_then(finite),
             "gpus": info.gpus,
+            "gpu_activity": info.gpu_readings.iter().map(|gpu| serde_json::json!({
+                "name": gpu.name, "utilization_percent": gpu.utilization_percent,
+                "utilization_source": gpu.utilization_source, "temperature_c": gpu.temperature_c
+            })).collect::<Vec<_>>(),
         },
         "disk": {
             "used_bytes": info.disk_used_bytes,
@@ -567,7 +663,16 @@ fn generate_markdown(info: &SystemInfo) -> String {
         } else {
             format!("GPU {}", i + 1)
         };
-        md.push_str(&format!("| {} | {} |\n", label, cell(gpu)));
+        let detail = info
+            .gpu_readings
+            .get(i)
+            .filter(|reading| reading.name == *gpu)
+            .map(|reading| gpu_line(std::slice::from_ref(reading), usize::MAX, false, ""));
+        md.push_str(&format!(
+            "| {} | {} |\n",
+            label,
+            cell(detail.as_deref().unwrap_or(gpu))
+        ));
     }
     if let Some(ref hypervisor) = info.hypervisor {
         md.push_str(&format!("| Hypervisor | {} |\n", cell(hypervisor)));
@@ -589,7 +694,7 @@ fn generate_markdown(info: &SystemInfo) -> String {
             cell(&format_temperature(cpu_temp, false))
         ));
     }
-    if let Some(gpu_temp) = info.gpu_temp_celsius.filter(|t| t.is_finite()) {
+    if let Some(gpu_temp) = separate_gpu_temperature(info) {
         md.push_str(&format!(
             "| GPU Temp | {} |\n",
             cell(&format_temperature(gpu_temp, false))
@@ -759,6 +864,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn gpu_summary_keeps_measurements_with_their_adapter() {
+        let mut intel = crate::gpu::Adapter::named("Intel(R) Arc(TM) Graphics");
+        intel.utilization_percent = Some(0.0);
+        let mut rtx = crate::gpu::Adapter::named("NVIDIA GeForce RTX 4070 Laptop GPU");
+        rtx.utilization_percent = Some(12.0);
+        rtx.temperature_c = Some(56.0);
+        let gpus = [intel, rtx, crate::gpu::Adapter::named("AMD Radeon")];
+        assert_eq!(
+            gpu_line(&gpus[..2], 40, true, " | "),
+            "Intel Arc 0% | RTX 4070 12% 56 C"
+        );
+        assert_eq!(gpu_line(&gpus, 20, true, " | "), "RTX 4070 12% 56 C +2");
+        assert!(gpu_line(&gpus[2..], 32, true, "").ends_with("Radeon"));
+        assert_eq!(gpu_line(&[], 32, true, ""), "");
+        for width in 0..100 {
+            assert!(
+                unicode_width::UnicodeWidthStr::width(
+                    gpu_line(&gpus, width, false, " · ").as_str()
+                ) <= width
+            );
+        }
+    }
+
+    #[test]
     fn elevation_footer_skipped_when_elevated() {
         // Already running as root/admin — nothing more to unlock; no hint.
         assert!(!should_render_elevation_footer(
@@ -866,6 +995,7 @@ mod tests {
             raw_load_5m: Some(1.6),
             raw_load_15m: Some(2.4),
             gpus: vec!["GPU".to_string()],
+            gpu_readings: Vec::new(),
             disk_used_bytes: 1,
             disk_total_bytes: 2,
             disk_available_bytes: 1,

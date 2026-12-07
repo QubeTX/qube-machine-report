@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.4.0] - 2026-12-07
+
+### Added
+
+- Add `tr300 gpu` and `report gpu` with per-adapter text and schema-versioned JSON diagnostics. Standard and startup reports can include attributed activity and temperature within their collection and display budgets.
+- Add native Windows ARM64 portable downloads and Global and Corporate MSI and EXE installers. Windows update selection accounts for the host architecture and existing installation channel.
+
 ## [5.3.0] - 2026-12-01
 
 ### Added

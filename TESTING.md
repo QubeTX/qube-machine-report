@@ -7,6 +7,12 @@ as passed.
 
 ## Per-version verification log
 
+### v5.4.0 — GPU reporting and Windows ARM64 (2026-12-07, candidate)
+
+On the hybrid Windows x64 workstation, the detailed command sampled the Intel Arc and GeForce RTX 4070 Laptop individually. A measured Intel idle counter remained zero while its missing temperature stayed null. The NVIDIA driver supplied temperature, activity, VRAM, clock and power readings. Across 12 alternating runs each, median interactive startup took 314.2 ms on 5.3.0 and 317.7 ms on the candidate. Fast JSON medians were 224.4 and 227.6 ms. Four full JSON runs per version gave medians of 2468.7 and 2178.6 ms. These are single-machine timings.
+
+The Windows x64 development machine cross-compiled the Linux ARM64 and Apple Silicon collectors and linked both Windows ARM64 release commands. Windows ARM64 installer and updater execution belongs to the native hosted runner. Physical Snapdragon GPU readings remain unverified.
+
 ### v5.3.0 — Left and Right in settings (2026-12-01)
 
 The Unix terminal tests exercise immediate report-mode changes, wraparound, persistence after reopening, and Enter selection. The Windows console fixture checks both directions in report and uninstall lists. The Windows workspace passed 257 tests. All 34 published assets passed checksum verification. The public Windows archive passed Left/Right persistence tests on this PC in Windows PowerShell 5.1 and PowerShell 7. The workstation Global MSI upgrade awaits administrator approval. The production website and docs reference the exact release. See the [5.3.0 publication record](docs/agents/handoff/2026-12-01-v5.3.0-settings-arrow-keys.md).

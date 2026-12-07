@@ -14,9 +14,9 @@
 # title/body based on your changelogs.
 #
 # PROJECT OVERRIDE: the fresh no-checkout host creates a private 24-asset draft,
-# not a public stable release. Windows Installers extends that draft to 30;
+# not a public stable release. Windows Installers extends that draft to 40;
 # exact-byte private Windows validation must succeed before the macOS workflow
-# adds four native assets and becomes the sole 34-asset final publisher.
+# adds four native assets and becomes the sole 44-asset final publisher.
 
 name: Release
 permissions:
@@ -44,7 +44,7 @@ permissions:
 # If there's a prerelease-style suffix to the version, then the release(s)
 # will be marked as a prerelease.
 #
-# PROJECT OVERRIDE: TR-300's complete 34-asset release chain deliberately
+# PROJECT OVERRIDE: TR-300's complete 44-asset release chain deliberately
 # supports only repository-wide stable tags in the exact form vX.Y.Z. The first
 # plan step rejects every other push tag before checkout, dist planning,
 # artifact building, or hosting. Keep this fail-closed guard when regenerating.
@@ -801,12 +801,12 @@ jobs:
             tr300-installer.sh
             tr300-aarch64-apple-darwin.tar.xz
             tr300-aarch64-apple-darwin.tar.xz.sha256
+            tr300-aarch64-pc-windows-msvc.zip
+            tr300-aarch64-pc-windows-msvc.zip.sha256
             tr300-aarch64-unknown-linux-gnu.tar.xz
             tr300-aarch64-unknown-linux-gnu.tar.xz.sha256
             tr300-x86_64-apple-darwin.tar.xz
             tr300-x86_64-apple-darwin.tar.xz.sha256
-            tr300-x86_64-pc-windows-msvc.msi
-            tr300-x86_64-pc-windows-msvc.msi.sha256
             tr300-x86_64-pc-windows-msvc.zip
             tr300-x86_64-pc-windows-msvc.zip.sha256
             tr300-x86_64-unknown-linux-gnu.tar.xz
@@ -842,17 +842,17 @@ jobs:
           payloads = (
               "source.tar.gz",
               "tr300-aarch64-apple-darwin.tar.xz",
+              "tr300-aarch64-pc-windows-msvc.zip",
               "tr300-aarch64-unknown-linux-gnu.tar.xz",
               "tr300-x86_64-apple-darwin.tar.xz",
-              "tr300-x86_64-pc-windows-msvc.msi",
               "tr300-x86_64-pc-windows-msvc.zip",
               "tr300-x86_64-unknown-linux-gnu.tar.xz",
               "tr300-x86_64-unknown-linux-musl.tar.xz",
           )
           raw_cargo_dist_payloads = {
               "source.tar.gz",
+              "tr300-aarch64-pc-windows-msvc.zip",
               "tr300-aarch64-unknown-linux-gnu.tar.xz",
-              "tr300-x86_64-pc-windows-msvc.msi",
               "tr300-x86_64-pc-windows-msvc.zip",
               "tr300-x86_64-unknown-linux-gnu.tar.xz",
               "tr300-x86_64-unknown-linux-musl.tar.xz",
@@ -895,6 +895,9 @@ jobs:
           windows_archive_sha256=$(sha256sum \
             "$OUTPUT_DIRECTORY/tr300-x86_64-pc-windows-msvc.zip")
           windows_archive_sha256=${windows_archive_sha256%% *}
+          arm64_archive_sha256=$(sha256sum "$OUTPUT_DIRECTORY/tr300-aarch64-pc-windows-msvc.zip")
+          arm64_archive_sha256=${arm64_archive_sha256%% *}
+          [[ "$arm64_archive_sha256" =~ ^[0-9a-f]{64}$ ]]
           [[ "$windows_archive_sha256" =~ ^[0-9a-f]{64}$ ]]
           [[ "$shell_dist_installer_sha256" =~ ^[0-9a-f]{64}$ ]]
           [[ "$powershell_dist_installer_sha256" =~ ^[0-9a-f]{64}$ ]]
@@ -907,6 +910,7 @@ jobs:
           sed -e "s/@TR300_TAG@/${RELEASE_TAG}/g" \
             -e "s/@TR300_VERSION@/${version}/g" \
             -e "s/@TR300_DIST_INSTALLER_SHA256@/${powershell_dist_installer_sha256}/g" \
+            -e "s/@TR300_WINDOWS_ARM64_ARCHIVE_SHA256@/${arm64_archive_sha256}/g" \
             -e "s/@TR300_WINDOWS_ARCHIVE_SHA256@/${windows_archive_sha256}/g" \
             scripts/managed-installers/tr300-installer.ps1 \
             > "$OUTPUT_DIRECTORY/tr300-installer.ps1"
@@ -920,6 +924,8 @@ jobs:
             "$OUTPUT_DIRECTORY/tr300-installer.ps1"
           grep -Fqx \
             "\$Tr300WindowsArchiveSha256 = '${windows_archive_sha256}'" \
+            "$OUTPUT_DIRECTORY/tr300-installer.ps1"
+          grep -Fqx "\$Tr300WindowsArm64ArchiveSha256 = '${arm64_archive_sha256}'" \
             "$OUTPUT_DIRECTORY/tr300-installer.ps1"
           if grep -F '@TR300_' "$OUTPUT_DIRECTORY/tr300-installer.sh" \
             "$OUTPUT_DIRECTORY/tr300-installer.ps1"; then
@@ -937,6 +943,7 @@ jobs:
             else error("release manifest metadata is malformed")
             end
           ' > "$OUTPUT_DIRECTORY/dist-manifest.json"
+          python3 scripts/record-windows-installers.py "$OUTPUT_DIRECTORY/dist-manifest.json"
           jq --arg tag "$RELEASE_TAG" --arg source_sha "$SOURCE_SHA" '
             {
               tag: $tag,
@@ -963,6 +970,8 @@ jobs:
             tr-300-installer.sh
             tr300-aarch64-apple-darwin.tar.xz
             tr300-aarch64-apple-darwin.tar.xz.sha256
+            tr300-aarch64-pc-windows-msvc.zip
+            tr300-aarch64-pc-windows-msvc.zip.sha256
             tr300-aarch64-unknown-linux-gnu.tar.xz
             tr300-aarch64-unknown-linux-gnu.tar.xz.sha256
             tr300-dist-installer.ps1
@@ -971,8 +980,6 @@ jobs:
             tr300-installer.sh
             tr300-x86_64-apple-darwin.tar.xz
             tr300-x86_64-apple-darwin.tar.xz.sha256
-            tr300-x86_64-pc-windows-msvc.msi
-            tr300-x86_64-pc-windows-msvc.msi.sha256
             tr300-x86_64-pc-windows-msvc.zip
             tr300-x86_64-pc-windows-msvc.zip.sha256
             tr300-x86_64-unknown-linux-gnu.tar.xz
@@ -983,9 +990,9 @@ jobs:
           payloads=(
             source.tar.gz
             tr300-aarch64-apple-darwin.tar.xz
+            tr300-aarch64-pc-windows-msvc.zip
             tr300-aarch64-unknown-linux-gnu.tar.xz
             tr300-x86_64-apple-darwin.tar.xz
-            tr300-x86_64-pc-windows-msvc.msi
             tr300-x86_64-pc-windows-msvc.zip
             tr300-x86_64-unknown-linux-gnu.tar.xz
             tr300-x86_64-unknown-linux-musl.tar.xz
@@ -1085,11 +1092,11 @@ jobs:
             dist-manifest.json sha256.sum source.tar.gz source.tar.gz.sha256
             tr-300-installer.ps1 tr-300-installer.sh
             tr300-aarch64-apple-darwin.tar.xz tr300-aarch64-apple-darwin.tar.xz.sha256
+            tr300-aarch64-pc-windows-msvc.zip tr300-aarch64-pc-windows-msvc.zip.sha256
             tr300-aarch64-unknown-linux-gnu.tar.xz tr300-aarch64-unknown-linux-gnu.tar.xz.sha256
             tr300-dist-installer.ps1 tr300-dist-installer.sh
             tr300-installer.ps1 tr300-installer.sh
             tr300-x86_64-apple-darwin.tar.xz tr300-x86_64-apple-darwin.tar.xz.sha256
-            tr300-x86_64-pc-windows-msvc.msi tr300-x86_64-pc-windows-msvc.msi.sha256
             tr300-x86_64-pc-windows-msvc.zip tr300-x86_64-pc-windows-msvc.zip.sha256
             tr300-x86_64-unknown-linux-gnu.tar.xz tr300-x86_64-unknown-linux-gnu.tar.xz.sha256
             tr300-x86_64-unknown-linux-musl.tar.xz tr300-x86_64-unknown-linux-musl.tar.xz.sha256
@@ -1275,11 +1282,11 @@ jobs:
             dist-manifest.json sha256.sum source.tar.gz source.tar.gz.sha256
             tr-300-installer.ps1 tr-300-installer.sh
             tr300-aarch64-apple-darwin.tar.xz tr300-aarch64-apple-darwin.tar.xz.sha256
+            tr300-aarch64-pc-windows-msvc.zip tr300-aarch64-pc-windows-msvc.zip.sha256
             tr300-aarch64-unknown-linux-gnu.tar.xz tr300-aarch64-unknown-linux-gnu.tar.xz.sha256
             tr300-dist-installer.ps1 tr300-dist-installer.sh
             tr300-installer.ps1 tr300-installer.sh
             tr300-x86_64-apple-darwin.tar.xz tr300-x86_64-apple-darwin.tar.xz.sha256
-            tr300-x86_64-pc-windows-msvc.msi tr300-x86_64-pc-windows-msvc.msi.sha256
             tr300-x86_64-pc-windows-msvc.zip tr300-x86_64-pc-windows-msvc.zip.sha256
             tr300-x86_64-unknown-linux-gnu.tar.xz tr300-x86_64-unknown-linux-gnu.tar.xz.sha256
             tr300-x86_64-unknown-linux-musl.tar.xz tr300-x86_64-unknown-linux-musl.tar.xz.sha256
@@ -1306,7 +1313,7 @@ jobs:
           ' "$RUNNER_TEMP/releases-before.json" >/dev/null
 
           # The stable release remains private until the Windows and macOS
-          # supplemental workflows have assembled and verified all 34 assets.
+          # supplemental workflows have assembled and verified all 44 assets.
           gh release create "$RELEASE_TAG" --repo "$EXPECTED_REPOSITORY" \
             --draft --verify-tag --target "$EXPECTED_SHA" --title "$title" \
             --notes-file "$ASSET_DIRECTORY/__tr300-notes.txt" \
@@ -1318,6 +1325,8 @@ jobs:
             "$ASSET_DIRECTORY/tr-300-installer.sh" \
             "$ASSET_DIRECTORY/tr300-aarch64-apple-darwin.tar.xz" \
             "$ASSET_DIRECTORY/tr300-aarch64-apple-darwin.tar.xz.sha256" \
+            "$ASSET_DIRECTORY/tr300-aarch64-pc-windows-msvc.zip" \
+            "$ASSET_DIRECTORY/tr300-aarch64-pc-windows-msvc.zip.sha256" \
             "$ASSET_DIRECTORY/tr300-aarch64-unknown-linux-gnu.tar.xz" \
             "$ASSET_DIRECTORY/tr300-aarch64-unknown-linux-gnu.tar.xz.sha256" \
             "$ASSET_DIRECTORY/tr300-dist-installer.ps1" \
@@ -1326,8 +1335,6 @@ jobs:
             "$ASSET_DIRECTORY/tr300-installer.sh" \
             "$ASSET_DIRECTORY/tr300-x86_64-apple-darwin.tar.xz" \
             "$ASSET_DIRECTORY/tr300-x86_64-apple-darwin.tar.xz.sha256" \
-            "$ASSET_DIRECTORY/tr300-x86_64-pc-windows-msvc.msi" \
-            "$ASSET_DIRECTORY/tr300-x86_64-pc-windows-msvc.msi.sha256" \
             "$ASSET_DIRECTORY/tr300-x86_64-pc-windows-msvc.zip" \
             "$ASSET_DIRECTORY/tr300-x86_64-pc-windows-msvc.zip.sha256" \
             "$ASSET_DIRECTORY/tr300-x86_64-unknown-linux-gnu.tar.xz" \
@@ -1380,7 +1387,7 @@ jobs:
       - host
     # A successful Release run is the private-draft handoff to the two
     # supplemental workflows. The macOS publisher performs the final exact
-    # 34-asset promotion and the public managed-installer smoke.
+    # 44-asset promotion and the public managed-installer smoke.
     if: ${{ always() && needs.host.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions: {}

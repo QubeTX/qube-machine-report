@@ -31,6 +31,7 @@ pub mod cli;
 pub mod collectors;
 pub mod config;
 pub mod error;
+pub mod gpu;
 pub mod install;
 pub mod migrate;
 #[doc(hidden)]

@@ -57,6 +57,16 @@
 <?endif ?>
 
 <Wix xmlns='http://schemas.microsoft.com/wix/2006/wi'>
+    <?ifdef SetupExe ?>
+        <?define DeliveryChannel = "exe-global" ?>
+    <?else ?>
+        <?define DeliveryChannel = "msi-global" ?>
+    <?endif ?>
+    <?if $(sys.BUILDARCH) = arm64 ?>
+        <?define MinimumInstaller = "500" ?>
+    <?else ?>
+        <?define MinimumInstaller = "450" ?>
+    <?endif ?>
 
     <Product
         Id='*'
@@ -71,7 +81,7 @@
             Keywords='Installer'
             Description='Cross-platform system information report'
             Manufacturer='Emmett S'
-            InstallerVersion='450'
+            InstallerVersion='$(var.MinimumInstaller)'
             Languages='1033'
             Compressed='yes'
             InstallScope='perMachine'
@@ -81,8 +91,16 @@
         <MajorUpgrade
             Schedule='afterInstallInitialize'
             AllowDowngrades='yes'/>
+        <?if $(sys.BUILDARCH) = arm64 ?>
+            <?define ArmRepairGuid = "9FA73B09-F97D-46F0-8257-A80C445402E5" ?>
+            <?define ArmMsiName = "tr300-aarch64-pc-windows-msvc.msi" ?>
+            <?include $(sys.SOURCEFILEDIR)arm-repair-source.wxi ?>
+        <?endif ?>
 
         <Media Id='1' Cabinet='media1.cab' EmbedCab='yes' DiskPrompt='CD-ROM #1'/>
+        <?ifdef SetupExe ?>
+            <Property Id='ARPCOMMENTS' Value='TR-300 native ARM64 setup'/>
+        <?endif ?>
         <Property Id='DiskPrompt' Value='tr300 Installation'/>
         <Property Id='CONFLICTING_INNO_UNINSTALL'>
             <RegistrySearch Id='FindConflictingGlobalInno'
@@ -174,14 +192,14 @@
                             Key='Software\TR300'
                             Name='InstallSource'
                             Type='string'
-                            Value='msi-global'
+                            Value='$(var.DeliveryChannel)'
                             KeyPath='yes'/>
                         <RegistryValue
                             Root='HKCU'
                             Key='Software\TR300'
                             Name='InstallSourceGlobal'
                             Type='string'
-                            Value='msi-global'/>
+                            Value='$(var.DeliveryChannel)'/>
                     </Component>
 
                     <Directory Id='Bin' Name='bin'>
@@ -235,6 +253,9 @@
 
             <ComponentRef Id='binary0'/>
             <ComponentRef Id='binaryReport'/>
+            <?if $(sys.BUILDARCH) = arm64 ?>
+                <ComponentRef Id='ArmRepairSource'/>
+            <?endif ?>
             <ComponentRef Id='InstallSourceMarker'/>
             <ComponentRef Id='AccountStartupBootstrap'/>
 

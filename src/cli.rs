@@ -8,6 +8,8 @@ use clap::{Parser, ValueEnum};
 const HELP_GUIDE: &str = "Examples:
   tr300                 Show the default report (initially Full)
   tr300 fast            Fit a quick report to this terminal
+  tr300 gpu             Show activity, memory, and sensors per graphics adapter
+  tr300 gpu --json      Print the GPU snapshot as JSON
   tr300 -f --json       Print fast collection as JSON
   tr300 --report        Save a full Markdown report in Downloads
   tr300 --config        Set the default and manage auto-run
@@ -33,6 +35,8 @@ pub enum Action {
     Config,
     /// Run a fast report that fits the current interactive terminal.
     Fast,
+    /// Show a snapshot of the graphics adapters and their available sensors.
+    Gpu,
     /// Show the full command reference and examples.
     Help,
     /// Open the uninstall menu for profile-only or Complete removal.
@@ -90,7 +94,7 @@ pub enum Action {
     after_long_help = HELP_GUIDE
 )]
 pub struct Cli {
-    /// Optional command: fast, config, update, install, uninstall, or help
+    /// Optional command: fast, gpu, config, update, install, uninstall, or help
     #[arg(value_enum, conflicts_with_all = ["update", "install", "uninstall"])]
     pub action: Option<Action>,
 

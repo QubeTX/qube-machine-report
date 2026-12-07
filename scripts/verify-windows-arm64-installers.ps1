@@ -1,0 +1,168 @@
+# Read-only artifact inspection. Never launch setup or perform an MSI install.
+# The reference directory contains the independently verified archive payload.
+#requires -Version 7.0
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$BinaryDirectory,
+    [Parameter(Mandatory)][string]$InstallerDirectory,
+    [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version
+)
+$ErrorActionPreference = 'Stop'
+$binary = (Resolve-Path -LiteralPath $BinaryDirectory).Path
+$artifacts = (Resolve-Path -LiteralPath $InstallerDirectory).Path
+$scratch = [IO.Directory]::CreateTempSubdirectory('tr300-arm64-verify-').FullName
+$expand = Join-Path ([Environment]::SystemDirectory) 'expand.exe'
+$encoding = [Text.Encoding]::Latin1
+$expectedFiles = @{exe0 = 'tr300.exe'; exeReport = 'report.exe'}
+$digests = @{}
+$productCodes = [Collections.Generic.HashSet[guid]]::new()
+
+function Assert-ArmImage([byte[]]$Image, [string]$Name, [switch]$Gui) {
+    if ($Image.Length -lt 64 -or [BitConverter]::ToUInt16($Image,0) -ne 0x5a4d) { throw "Missing PE header in $Name" }
+    $pe = [BitConverter]::ToInt32($Image,0x3c)
+    if ($pe -lt 64 -or $pe -gt $Image.Length-94 -or [BitConverter]::ToUInt32($Image,$pe) -ne 0x4550 -or
+        [BitConverter]::ToUInt16($Image,$pe+4) -ne 0xaa64 -or [BitConverter]::ToUInt16($Image,$pe+24) -ne 0x20b) {
+        throw "Expected native ARM64 PE32+ in $Name"
+    }
+    if ($Gui -and [BitConverter]::ToUInt16($Image,$pe+92) -ne 2) { throw "Expected a GUI setup executable in $Name" }
+}
+
+function Get-Sha256([byte[]]$Data) {
+    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Data)).ToLowerInvariant()
+}
+
+function Export-EmbeddedMsi([string]$Setup, [string]$Destination) {
+    $bytes = [IO.File]::ReadAllBytes($Setup)
+    Assert-ArmImage $bytes $Setup -Gui
+    # Latin1 preserves every byte at its original offset. Look only for the
+    # setup's versioned binding and a compound-file image with that exact hash.
+    $image = $encoding.GetString($bytes)
+    $bindings = [regex]::Matches($image, 'TR300:MSI:(\d{1,9}):([0-9a-f]{64}):END')
+    if ($bindings.Count -ne 1) { throw "Expected one embedded MSI binding in $Setup" }
+    $length = [int]$bindings[0].Groups[1].Value
+    $digest = $bindings[0].Groups[2].Value
+    if ($length -lt 512 -or $length -gt $bytes.Length) { throw "Invalid MSI length in $Setup" }
+    $magic = $encoding.GetString([byte[]](0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1))
+    $offset = $image.IndexOf($magic,[StringComparison]::Ordinal)
+    while ($offset -ge 0 -and $offset -le $bytes.Length-$length) {
+        $candidate = [byte[]]::new($length)
+        [Array]::Copy($bytes,$offset,$candidate,0,$length)
+        if ((Get-Sha256 $candidate) -ceq $digest) {
+            [IO.File]::WriteAllBytes($Destination,$candidate)
+            return
+        }
+        $offset = $image.IndexOf($magic,$offset+1,[StringComparison]::Ordinal)
+    }
+    throw "The embedded MSI in $Setup does not match its recorded length and SHA-256"
+}
+
+function Get-MsiMap($Database, [string]$Sql) {
+    $map = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    $view = $Database.OpenView($Sql)
+    try {
+        $null = $view.Execute()
+        while ($record = $view.Fetch()) {
+            try { $map.Add($record.StringData(1),$record.StringData(2)) }
+            finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($record) }
+        }
+    } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($view) }
+    return $map
+}
+
+function Read-MsiStream($Database, [string]$Name) {
+    $sql = 'SELECT `Data` FROM `_Streams` WHERE `Name`=''{0}''' -f $Name
+    $view = $Database.OpenView($sql)
+    try {
+        $null = $view.Execute()
+        $record = $view.Fetch()
+        if (-not $record) { throw "Missing MSI stream $Name" }
+        try {
+            $size = $record.DataSize(1)
+            if ($size -lt 1 -or $size -gt 64MB) { throw "Unexpected size for MSI stream $Name" }
+            # msiReadStreamBytes returns one byte per Unicode code point.
+            $data = $encoding.GetBytes($record.ReadStream(1,$size,1))
+            if ($data.Length -ne $size) { throw "Truncated MSI stream $Name" }
+            return ,$data
+        } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($record) }
+    } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($view) }
+}
+
+function Assert-Cabinet([byte[]]$Cabinet, [string]$Work) {
+    # MS-CAB CFHEADER and CFFILE. Check the entire name inventory before
+    # letting the OS decompressor write files into the private scratch folder.
+    if ($Cabinet.Length -lt 36 -or [Text.Encoding]::ASCII.GetString($Cabinet,0,4) -ne 'MSCF' -or
+        [BitConverter]::ToUInt32($Cabinet,8) -ne $Cabinet.Length -or [BitConverter]::ToUInt16($Cabinet,28) -ne 2 -or
+        [BitConverter]::ToUInt16($Cabinet,30) -ne 0) { throw 'Expected a single, two-file, self-contained cabinet' }
+    $pos = [int][BitConverter]::ToUInt32($Cabinet,16)
+    $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    for ($i=0; $i -lt 2; $i++) {
+        $pos += 16
+        $end = [Array]::IndexOf($Cabinet,[byte]0,$pos)
+        if ($end -lt $pos -or $end-$pos -gt 16) { throw 'Unexpected cabinet member name' }
+        $id = [Text.Encoding]::ASCII.GetString($Cabinet,$pos,$end-$pos)
+        if ($id -cnotin $expectedFiles.Keys -or -not $ids.Add($id)) { throw "Unexpected cabinet member $id" }
+        $pos = $end + 1
+    }
+    $cab = Join-Path $Work 'media.cab'
+    [IO.File]::WriteAllBytes($cab,$Cabinet)
+    & $expand '-F:*' $cab $Work | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "expand.exe failed for $cab" }
+    foreach ($id in $ids) {
+        $actual = (Get-FileHash -LiteralPath (Join-Path $Work $id) -Algorithm SHA256).Hash
+        if ($actual -ne $digests[$expectedFiles[$id]]) { throw "Packaged $($expectedFiles[$id]) differs from the release archive" }
+    }
+}
+
+function Assert-Package([string]$Path, [string]$Edition, [string]$Format, [string]$Work) {
+    $db = $installer.OpenDatabase($Path,0)
+    try {
+        $summary = $db.SummaryInformation(0)
+        try {
+            if ($summary.Property(7) -ine 'Arm64;1033' -or $summary.Property(14) -ne 500) { throw "Wrong MSI architecture or installer version: $Path" }
+        } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($summary) }
+        $props = Get-MsiMap $db 'SELECT `Property`,`Value` FROM `Property`'
+        $corp = $Edition -eq 'Corporate'
+        $name = if ($corp) { 'tr300 (Corporate Edition)' } else { 'tr300' }
+        $upgrade = if ($corp) { '{93F465CB-7F66-4930-A773-FDA017E8FD64}' } else { '{5CD540A8-AD16-4B0F-8CE4-51FF641DE181}' }
+        if ($props['ProductName'] -cne $name -or $props['ProductVersion'] -cne $Version -or $props['UpgradeCode'] -ine $upgrade) { throw "Wrong MSI product identity: $Path" }
+        if (($corp -and $props['ALLUSERS']) -or (-not $corp -and $props['ALLUSERS'] -ne '1')) { throw "Wrong MSI install scope: $Path" }
+        if (($Format -eq 'exe') -ne ($props['ARPCOMMENTS'] -ceq 'TR-300 native ARM64 setup')) { throw "Wrong setup delivery identity: $Path" }
+        if (-not $productCodes.Add([guid]::ParseExact($props['ProductCode'],'B'))) { throw "Repeated MSI ProductCode: $Path" }
+        $markers = Get-MsiMap $db 'SELECT `Name`,`Value` FROM `Registry` WHERE `Root`=1 AND `Key`=''Software\TR300'''
+        $channel = "$Format-$($Edition.ToLowerInvariant())"
+        if ($markers['InstallSource'] -cne $channel -or $markers["InstallSource$Edition"] -cne $channel) { throw "Wrong scoped installer marker: $Path" }
+        $files = Get-MsiMap $db 'SELECT `File`,`FileName` FROM `File`'
+        if ($files.Count -ne 2 -or $files['exe0'] -cne 'tr300.exe' -or $files['exeReport'] -cne 'report.exe') { throw "Unexpected MSI payload: $Path" }
+        if ((Get-Sha256 (Read-MsiStream $db 'Binary.MigrationProbe')) -ne $digests['tr300.exe']) { throw "Embedded migration probe differs from the release archive: $Path" }
+        Assert-Cabinet (Read-MsiStream $db 'media1.cab') $Work
+        Write-Host "Verified ARM64 $Edition $Format $Version $($props['ProductCode'])"
+    } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($db) }
+}
+
+$installer = $null
+try {
+    foreach ($name in $expectedFiles.Values) {
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $binary $name))
+        Assert-ArmImage $bytes $name
+        $digests[$name] = Get-Sha256 $bytes
+    }
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    foreach ($edition in 'Global','Corporate') {
+        $base = 'tr300-aarch64-pc-windows-msvc'
+        if ($edition -eq 'Corporate') { $base += '-corporate' }
+        foreach ($format in 'msi','exe') {
+            $work = [IO.Directory]::CreateDirectory((Join-Path $scratch "$edition-$format")).FullName
+            if ($format -eq 'msi') {
+                $msi = Join-Path $artifacts "$base.msi"
+            } else {
+                $msi = Join-Path $work 'embedded.msi'
+                Export-EmbeddedMsi (Join-Path $artifacts "$base-setup.exe") $msi
+            }
+            Assert-Package $msi $edition $format $work
+        }
+    }
+} finally {
+    if ($installer) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($installer) }
+    if ((Split-Path $scratch -Parent) -eq [IO.Path]::GetTempPath().TrimEnd('\','/') -and
+        (Split-Path $scratch -Leaf) -like 'tr300-arm64-verify-*') { Remove-Item -LiteralPath $scratch -Force -Recurse }
+}

@@ -4,8 +4,8 @@
 > `CHANGELOG.md` / `TESTING.md`; architectural rationale belongs in
 > `docs/architecture-decisions.md`.
 
-**Last updated:** 2026-12-01
-**Complete public GitHub distribution / crates.io / working manifest:** 5.3.0 / 5.3.0 / 5.3.0
+**Last updated:** 2026-12-07
+**Complete public GitHub distribution / crates.io / working manifest:** 5.3.0 / 5.3.0 / 5.4.0
 
 TR-300 **5.3.0** is the current public GitHub release and unyanked crate. The public distribution contains 34 verified assets. [5.3.0 publication record](docs/agents/handoff/2026-12-01-v5.3.0-settings-arrow-keys.md) The preceding [5.2.0 release](docs/agents/handoff/2026-12-01-v5.2.0-interactive-settings.md) introduced the interactive terminal settings screen.
 

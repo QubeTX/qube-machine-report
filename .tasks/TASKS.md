@@ -10,6 +10,8 @@
 
 ## Active
 
+- [ ] **Ship TR-300 5.4.0 GPU reporting and native Windows ARM64** - implement, qualify, publish and verify both installer architectures and the download guide (owner codex) #gpu54
+
 - [ ] **Finish the TR-300 5.3.0 workstation upgrade** - public release and production guides verified, waiting for Windows administrator approval (owner codex) #cfgkeys
 
 ## Done

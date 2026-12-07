@@ -11,25 +11,10 @@
 # those boundaries when regenerating; the CI customization is permitted by
 # `allow-dirty = ["ci", "msi"]` in Cargo.toml's metadata.
 #
-# Builds three artifacts per release:
-#   - tr300-x86_64-pc-windows-msvc-corporate.msi  (perUser MSI from wix-corporate/corporate.wxs)
-#   - tr300-x86_64-pc-windows-msvc-setup.exe       (perMachine EXE from inno/global.iss)
-#   - tr300-x86_64-pc-windows-msvc-corporate-setup.exe  (perUser EXE from inno/corporate.iss)
-# Plus a .sha256 sidecar for each.
-#
-# Sequencing:
-#   release.yml (cargo-dist, tag push) → creates a private 24-asset draft,
-#       including the Global MSI, managed wrappers, and internal raw installers.
-#   ↓ (workflow_run trigger on Release completion)
-#   windows-installers.yml (this file) → adds 6 exact assets, producing the
-#       private 30-asset candidate.
-#   ↓
-#   windows-installer-validation.yml → freezes and validates those exact bytes
-#       and emits the private-draft acceptance proof.
-#   ↓
-#   macos-installer.yml → adds the direct PKG/DMG pairs, verifies the exact
-#       34-asset inventory and every byte, and is the sole workflow allowed to
-#       make the stable release public.
+# The initial 24-asset draft contains both Windows ZIPs. This workflow adds
+# both MSI and EXE editions for x64 and ARM64, each with a pinned sidecar.
+# Private validation accepts those 40 files. The macOS publisher adds four
+# signed package files, audits all 44 and makes the stable release public.
 #
 # If install paths or registry-marker values change in wix/*.wxs,
 # wix-corporate/*.wxs, or inno/*.iss, update
@@ -84,6 +69,7 @@ jobs:
       actions: read
       contents: write
     outputs:
+      arm_archive_digest: ${{ steps.release.outputs.arm_archive_digest }}
       tag: ${{ steps.release.outputs.tag }}
       version: ${{ steps.release.outputs.version }}
       source_sha: ${{ steps.release.outputs.source_sha }}
@@ -268,12 +254,18 @@ jobs:
             done
             return 1
           }
-          for sentinel in dist-manifest.json tr300-x86_64-pc-windows-msvc.msi; do
+          for sentinel in dist-manifest.json tr300-aarch64-pc-windows-msvc.zip; do
             has_release_asset "$sentinel" || {
               echo "upstream cargo-dist release is incomplete; missing asset: $sentinel" >&2
               exit 65
             }
           done
+          arm_archive_digest=$(jq -er '
+            [.assets[] | select(.name == "tr300-aarch64-pc-windows-msvc.zip" and .size > 0)] |
+            if length == 1 then .[0].digest else error("ambiguous ARM archive") end
+          ' "$RUNNER_TEMP/windows-private-release.json")
+          [[ "$arm_archive_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "arm_archive_digest=$arm_archive_digest" >> "$GITHUB_OUTPUT"
           release_run_attempt=$(validate_release_run \
             "$release_run_id" "$tag" "$source_sha" "$expected_attempt")
 
@@ -286,9 +278,59 @@ jobs:
             echo "release_run_attempt=$release_run_attempt"
           } >> "$GITHUB_OUTPUT"
 
-  build-windows-installers:
-    name: Build Corporate MSI + Global EXE + Corporate EXE
+  build-windows-arm64:
+    name: Package the exact native Windows ARM64 commands
     needs: resolve-release
+    runs-on: windows-11-arm
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.resolve-release.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: artifacts-build-local-aarch64-pc-windows-msvc
+          run-id: ${{ needs.resolve-release.outputs.release_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/upstream-arm64
+      - name: Package both editions from the frozen release ZIP
+        shell: pwsh
+        env:
+          EXPECTED_DIGEST: ${{ needs.resolve-release.outputs.arm_archive_digest }}
+          RELEASE_VERSION: ${{ needs.resolve-release.outputs.version }}
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'upstream-arm64/tr300-aarch64-pc-windows-msvc.zip'
+          if ("sha256:$((Get-FileHash -LiteralPath $archive).Hash)" -ne $env:EXPECTED_DIGEST) {
+            throw 'Upstream ARM64 archive differs from the exact private draft'
+          }
+          $expanded = Join-Path $env:RUNNER_TEMP 'arm64-commands'
+          Expand-Archive -LiteralPath $archive -DestinationPath $expanded
+          $commands = @(Get-ChildItem -LiteralPath $expanded -Recurse -File -Filter tr300.exe)
+          if ($commands.Count -ne 1) { throw 'Missing or ambiguous canonical binary' }
+          rustup target add aarch64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw "Cannot install the pinned native Rust target" }
+          ./scripts/build-windows-arm64-installers.ps1 -BinaryDirectory $commands[0].DirectoryName -OutputDirectory "$env:RUNNER_TEMP/native-arm64" -Version $env:RELEASE_VERSION
+          ./scripts/verify-windows-arm64-installers.ps1 -BinaryDirectory $commands[0].DirectoryName -InstallerDirectory "$env:RUNNER_TEMP/native-arm64" -Version $env:RELEASE_VERSION
+      - id: upload
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: native-arm64-windows-installer-inputs
+          path: |
+            ${{ runner.temp }}/native-arm64/tr300-aarch64-pc-windows-msvc.msi
+            ${{ runner.temp }}/native-arm64/tr300-aarch64-pc-windows-msvc-corporate.msi
+            ${{ runner.temp }}/native-arm64/tr300-aarch64-pc-windows-msvc-setup.exe
+            ${{ runner.temp }}/native-arm64/tr300-aarch64-pc-windows-msvc-corporate-setup.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  build-windows-installers:
+    name: Assemble Windows x64 and ARM64 installers
+    needs: [resolve-release, build-windows-arm64]
     if: needs.resolve-release.result == 'success'
     runs-on: windows-2022
     permissions:
@@ -333,32 +375,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'report help failed' }
           $global:LASTEXITCODE = 0
 
-      - name: Build Corporate MSI via bare candle + light
+      - name: Build both x64 MSI editions via candle and light
         env:
           RELEASE_VERSION: ${{ needs.resolve-release.outputs.version }}
         shell: pwsh
         run: |
-          # The Corporate MSI is built with WiX 3 candle/light directly (NOT
-          # through cargo-wix). cargo-wix compiles every .wxs file in `wix/`
-          # and links them into ONE MSI; putting corporate.wxs alongside
-          # main.wxs hits LGHT0089/0091/0092 "Multiple entry sections" +
-          # "Duplicate symbol" errors at link time. corporate.wxs lives in
-          # wix-corporate/ (a separate directory) precisely so cargo-wix's
-          # default scan of wix/ produces only the Global MSI cleanly.
-          #
-          # WiX 3.x is preinstalled on windows-2022 runners — the install
-          # registers `$env:WIX` pointing at the install root. Standard paths:
-          #   - $env:WIX\bin\candle.exe (compiler)
-          #   - $env:WIX\bin\light.exe (linker)
-          #
-          # -sice:ICE38 / ICE64 / ICE91 suppress per-user MSI convention
-          # violations from light. These ICEs require Components in user-
-          # profile directories to have HKCU RegistryValue KeyPaths (not File
-          # KeyPaths) and Directories to have RemoveFile/RemoveFolder
-          # entries. For our single-binary install they're cosmetic — install
-          # and uninstall both work correctly; the only consequence is an
-          # empty `%LocalAppData%\Programs\tr300\bin\` folder left after
-          # uninstall. Acceptable trade-off vs ~40 LOC of WiX boilerplate.
           $candle = "$env:WIX\bin\candle.exe"
           $light  = "$env:WIX\bin\light.exe"
           if (-not (Test-Path $candle)) { throw "candle.exe not found at $candle" }
@@ -366,29 +387,14 @@ jobs:
 
           New-Item -ItemType Directory -Force -Path target\wix | Out-Null
 
-          # Quote -d... args. Without quotes, PowerShell parses
-          # `-dVersion=3.15.1` as `-dVersion=3` followed by `.15.1` (the
-          # dots in the version string break tokenization), so candle
-          # ends up seeing `.15.1` as a source filename and errors with
-          # CNDL0103. Quoting forces the whole assignment to be one
-          # string literal.
-          & $candle -arch x64 `
-            "-dVersion=$env:RELEASE_VERSION" `
-            "-dCargoTargetBinDir=target\release" `
-            -out target\wix\corporate.wixobj `
-            wix-corporate\corporate.wxs
-          if ($LASTEXITCODE -ne 0) { throw "candle failed with exit $LASTEXITCODE" }
-
-          & $light -sice:ICE38 -sice:ICE64 -sice:ICE91 `
-            -ext WixUIExtension `
-            -out target\wix\tr300-x86_64-pc-windows-msvc-corporate.msi `
-            target\wix\corporate.wixobj
-          if ($LASTEXITCODE -ne 0) { throw "light failed with exit $LASTEXITCODE" }
-
-          if (-not (Test-Path "target\wix\tr300-x86_64-pc-windows-msvc-corporate.msi")) {
-            throw "Corporate MSI build failed — output file missing"
+          foreach ($edition in @('global','corporate')) {
+            $source = if ($edition -eq 'global') { 'wix\main.wxs' } else { 'wix-corporate\corporate.wxs' }
+            $suffix = if ($edition -eq 'global') { '' } else { '-corporate' }
+            & $candle -arch x64 "-dVersion=$env:RELEASE_VERSION" "-dCargoTargetBinDir=target\release" -out "target\wix\$edition.wixobj" $source
+            if ($LASTEXITCODE -ne 0) { throw "candle failed for $edition" }
+            & $light -sice:ICE38 -sice:ICE64 -sice:ICE91 -ext WixUIExtension -out "target\wix\tr300-x86_64-pc-windows-msvc$suffix.msi" "target\wix\$edition.wixobj"
+            if ($LASTEXITCODE -ne 0) { throw "light failed for $edition" }
           }
-          Write-Host "✓ Corporate MSI built"
 
       - name: Install the pinned official Inno Setup 6.7.3
         # The installer bootstrap verifies GitHub's attestation for the pinned
@@ -426,73 +432,38 @@ jobs:
           }
           Write-Host "✓ Corporate EXE installer built"
 
-      - name: Compute SHA256 sidecars
-        shell: pwsh
-        run: |
-          $files = @(
-            "target\wix\tr300-x86_64-pc-windows-msvc-corporate.msi",
-            "inno\Output\tr300-x86_64-pc-windows-msvc-setup.exe",
-            "inno\Output\tr300-x86_64-pc-windows-msvc-corporate-setup.exe"
-          )
-          foreach ($f in $files) {
-            $hash = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower()
-            $name = Split-Path $f -Leaf
-            # Matches the cargo-dist sidecar format: lowercase-hex SHA256,
-            # space, asterisk, filename. No trailing newline.
-            $line = "$hash *$name"
-            [System.IO.File]::WriteAllText("$f.sha256", $line)
-            Write-Host "  $name  →  $hash"
-          }
+      - name: Download the exact ARM64 installer artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          artifact-ids: ${{ needs.build-windows-arm64.outputs.artifact_id }}
+          path: ${{ runner.temp }}/native-arm64
 
-      - name: Stage the fixed six-file release artifact
+      - name: Stage Windows installers and compute exact checksum sidecars
         shell: pwsh
         run: |
-          $artifactDirectory = Join-Path $env:RUNNER_TEMP "windows-release-assets"
+          $artifactDirectory = Join-Path $env:RUNNER_TEMP 'windows-release-assets'
           New-Item -ItemType Directory -Path $artifactDirectory | Out-Null
-
-          $sources = [ordered]@{
-            "tr300-x86_64-pc-windows-msvc-corporate.msi" =
-              "target\wix\tr300-x86_64-pc-windows-msvc-corporate.msi"
-            "tr300-x86_64-pc-windows-msvc-corporate.msi.sha256" =
-              "target\wix\tr300-x86_64-pc-windows-msvc-corporate.msi.sha256"
-            "tr300-x86_64-pc-windows-msvc-setup.exe" =
-              "inno\Output\tr300-x86_64-pc-windows-msvc-setup.exe"
-            "tr300-x86_64-pc-windows-msvc-setup.exe.sha256" =
-              "inno\Output\tr300-x86_64-pc-windows-msvc-setup.exe.sha256"
-            "tr300-x86_64-pc-windows-msvc-corporate-setup.exe" =
-              "inno\Output\tr300-x86_64-pc-windows-msvc-corporate-setup.exe"
-            "tr300-x86_64-pc-windows-msvc-corporate-setup.exe.sha256" =
-              "inno\Output\tr300-x86_64-pc-windows-msvc-corporate-setup.exe.sha256"
-          }
-          foreach ($entry in $sources.GetEnumerator()) {
-            Copy-Item -LiteralPath $entry.Value -Destination (
-              Join-Path $artifactDirectory $entry.Key
-            )
-          }
-
-          $entries = @(Get-ChildItem -LiteralPath $artifactDirectory -Force)
-          if ($entries.Count -ne $sources.Count) {
-            throw "Staged artifact must contain exactly $($sources.Count) files"
-          }
-          foreach ($entry in $entries) {
-            if ($entry.PSIsContainer -or -not $sources.Contains($entry.Name) -or $entry.Length -le 0) {
-              throw "Unexpected, empty, or non-file artifact entry: $($entry.Name)"
+          $files = @(
+            "target\wix\tr300-x86_64-pc-windows-msvc.msi"
+            "target\wix\tr300-x86_64-pc-windows-msvc-corporate.msi"
+            "inno\Output\tr300-x86_64-pc-windows-msvc-setup.exe"
+            "inno\Output\tr300-x86_64-pc-windows-msvc-corporate-setup.exe"
+            "$env:RUNNER_TEMP\native-arm64\tr300-aarch64-pc-windows-msvc.msi"
+            "$env:RUNNER_TEMP\native-arm64\tr300-aarch64-pc-windows-msvc-corporate.msi"
+            "$env:RUNNER_TEMP\native-arm64\tr300-aarch64-pc-windows-msvc-setup.exe"
+            "$env:RUNNER_TEMP\native-arm64\tr300-aarch64-pc-windows-msvc-corporate-setup.exe"
+          )
+          foreach ($file in $files) {
+            $item = Get-Item -LiteralPath $file -Force
+            if ($item.PSIsContainer -or $item.Length -le 0 -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+              throw "Expected a nonempty regular installer at $file"
             }
-          }
-          foreach ($payloadName in @(
-            "tr300-x86_64-pc-windows-msvc-corporate.msi",
-            "tr300-x86_64-pc-windows-msvc-setup.exe",
-            "tr300-x86_64-pc-windows-msvc-corporate-setup.exe"
-          )) {
-            $payload = Join-Path $artifactDirectory $payloadName
-            $sidecar = "$payload.sha256"
+            $payload = Join-Path $artifactDirectory $item.Name
+            Copy-Item -LiteralPath $item.FullName -Destination $payload
             $hash = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash.ToLowerInvariant()
-            $expected = "$hash *$payloadName"
-            $actual = [System.IO.File]::ReadAllText($sidecar)
-            if ($actual -cne $expected) {
-              throw "Checksum sidecar does not bind the staged payload: $payloadName"
-            }
+            [IO.File]::WriteAllText("$payload.sha256", "$hash *$($item.Name)")
           }
+          if (@(Get-ChildItem -LiteralPath $artifactDirectory -Force).Count -ne 16) { throw 'Incomplete installer set' }
 
       - name: Upload the fixed internal Windows release artifact
         id: windows-upload
@@ -500,12 +471,22 @@ jobs:
         with:
           name: windows-release-assets
           path: |
+            ${{ runner.temp }}/windows-release-assets/tr300-x86_64-pc-windows-msvc.msi
+            ${{ runner.temp }}/windows-release-assets/tr300-x86_64-pc-windows-msvc.msi.sha256
             ${{ runner.temp }}/windows-release-assets/tr300-x86_64-pc-windows-msvc-corporate.msi
             ${{ runner.temp }}/windows-release-assets/tr300-x86_64-pc-windows-msvc-corporate.msi.sha256
             ${{ runner.temp }}/windows-release-assets/tr300-x86_64-pc-windows-msvc-setup.exe
             ${{ runner.temp }}/windows-release-assets/tr300-x86_64-pc-windows-msvc-setup.exe.sha256
             ${{ runner.temp }}/windows-release-assets/tr300-x86_64-pc-windows-msvc-corporate-setup.exe
             ${{ runner.temp }}/windows-release-assets/tr300-x86_64-pc-windows-msvc-corporate-setup.exe.sha256
+            ${{ runner.temp }}/windows-release-assets/tr300-aarch64-pc-windows-msvc.msi
+            ${{ runner.temp }}/windows-release-assets/tr300-aarch64-pc-windows-msvc.msi.sha256
+            ${{ runner.temp }}/windows-release-assets/tr300-aarch64-pc-windows-msvc-corporate.msi
+            ${{ runner.temp }}/windows-release-assets/tr300-aarch64-pc-windows-msvc-corporate.msi.sha256
+            ${{ runner.temp }}/windows-release-assets/tr300-aarch64-pc-windows-msvc-setup.exe
+            ${{ runner.temp }}/windows-release-assets/tr300-aarch64-pc-windows-msvc-setup.exe.sha256
+            ${{ runner.temp }}/windows-release-assets/tr300-aarch64-pc-windows-msvc-corporate-setup.exe
+            ${{ runner.temp }}/windows-release-assets/tr300-aarch64-pc-windows-msvc-corporate-setup.exe.sha256
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
@@ -525,7 +506,7 @@ jobs:
       contents: write
 
     steps:
-      - name: Revalidate custody and publish the fixed six assets
+      - name: Revalidate custody and publish the fixed sixteen assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
@@ -586,12 +567,22 @@ jobs:
              "$INTERNAL_ARTIFACT_DIGEST" =~ ^[0-9a-f]{64}$ ]]
 
           asset_names=(
+            tr300-x86_64-pc-windows-msvc.msi
+            tr300-x86_64-pc-windows-msvc.msi.sha256
             tr300-x86_64-pc-windows-msvc-corporate.msi
             tr300-x86_64-pc-windows-msvc-corporate.msi.sha256
             tr300-x86_64-pc-windows-msvc-setup.exe
             tr300-x86_64-pc-windows-msvc-setup.exe.sha256
             tr300-x86_64-pc-windows-msvc-corporate-setup.exe
             tr300-x86_64-pc-windows-msvc-corporate-setup.exe.sha256
+            tr300-aarch64-pc-windows-msvc.msi
+            tr300-aarch64-pc-windows-msvc.msi.sha256
+            tr300-aarch64-pc-windows-msvc-corporate.msi
+            tr300-aarch64-pc-windows-msvc-corporate.msi.sha256
+            tr300-aarch64-pc-windows-msvc-setup.exe
+            tr300-aarch64-pc-windows-msvc-setup.exe.sha256
+            tr300-aarch64-pc-windows-msvc-corporate-setup.exe
+            tr300-aarch64-pc-windows-msvc-corporate-setup.exe.sha256
           )
           work_directory=$(mktemp -d "$RUNNER_TEMP/tr300-windows-publisher.XXXXXXXX")
           trap 'rm -rf "$work_directory"' EXIT
@@ -671,7 +662,7 @@ jobs:
             find "$ASSET_DIRECTORY" -mindepth 1 -maxdepth 1 -print0
           )
           [[ ${#entries[@]} -eq ${#asset_names[@]} ]] || {
-            echo 'internal artifact does not contain exactly six entries' >&2
+            echo 'internal artifact does not contain exactly sixteen entries' >&2
             exit 66
           }
           for path in "${entries[@]}"; do
@@ -688,9 +679,14 @@ jobs:
           }
 
           for payload_name in \
+            tr300-x86_64-pc-windows-msvc.msi \
             tr300-x86_64-pc-windows-msvc-corporate.msi \
             tr300-x86_64-pc-windows-msvc-setup.exe \
-            tr300-x86_64-pc-windows-msvc-corporate-setup.exe
+            tr300-x86_64-pc-windows-msvc-corporate-setup.exe \
+            tr300-aarch64-pc-windows-msvc.msi \
+            tr300-aarch64-pc-windows-msvc-corporate.msi \
+            tr300-aarch64-pc-windows-msvc-setup.exe \
+            tr300-aarch64-pc-windows-msvc-corporate-setup.exe
           do
             payload="$ASSET_DIRECTORY/$payload_name"
             sidecar="$payload.sha256"
@@ -810,7 +806,7 @@ jobs:
             done
             return 1
           }
-          for sentinel in dist-manifest.json tr300-x86_64-pc-windows-msvc.msi; do
+          for sentinel in dist-manifest.json tr300-aarch64-pc-windows-msvc.zip; do
             has_existing_asset "$sentinel" || {
               echo "upstream release lost required asset: $sentinel" >&2
               exit 65
@@ -823,13 +819,23 @@ jobs:
             }
           done
 
-          # Tagged release bytes are immutable. These are six fixed paths and
+          # Tagged release bytes are immutable. These are sixteen fixed paths and
           # replacement is intentionally disabled; any same-name race fails closed.
           gh release upload "$RELEASE_TAG" --repo "$EXPECTED_REPOSITORY" \
+            "$ASSET_DIRECTORY/tr300-x86_64-pc-windows-msvc.msi" \
+            "$ASSET_DIRECTORY/tr300-x86_64-pc-windows-msvc.msi.sha256" \
             "$ASSET_DIRECTORY/tr300-x86_64-pc-windows-msvc-corporate.msi" \
             "$ASSET_DIRECTORY/tr300-x86_64-pc-windows-msvc-corporate.msi.sha256" \
             "$ASSET_DIRECTORY/tr300-x86_64-pc-windows-msvc-setup.exe" \
             "$ASSET_DIRECTORY/tr300-x86_64-pc-windows-msvc-setup.exe.sha256" \
             "$ASSET_DIRECTORY/tr300-x86_64-pc-windows-msvc-corporate-setup.exe" \
-            "$ASSET_DIRECTORY/tr300-x86_64-pc-windows-msvc-corporate-setup.exe.sha256"
-          echo "Uploaded 6 immutable assets to $RELEASE_TAG"
+            "$ASSET_DIRECTORY/tr300-x86_64-pc-windows-msvc-corporate-setup.exe.sha256" \
+            "$ASSET_DIRECTORY/tr300-aarch64-pc-windows-msvc.msi" \
+            "$ASSET_DIRECTORY/tr300-aarch64-pc-windows-msvc.msi.sha256" \
+            "$ASSET_DIRECTORY/tr300-aarch64-pc-windows-msvc-corporate.msi" \
+            "$ASSET_DIRECTORY/tr300-aarch64-pc-windows-msvc-corporate.msi.sha256" \
+            "$ASSET_DIRECTORY/tr300-aarch64-pc-windows-msvc-setup.exe" \
+            "$ASSET_DIRECTORY/tr300-aarch64-pc-windows-msvc-setup.exe.sha256" \
+            "$ASSET_DIRECTORY/tr300-aarch64-pc-windows-msvc-corporate-setup.exe" \
+            "$ASSET_DIRECTORY/tr300-aarch64-pc-windows-msvc-corporate-setup.exe.sha256"
+          echo "Uploaded 16 immutable assets to $RELEASE_TAG"

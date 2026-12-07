@@ -26,6 +26,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 mod staging;
 #[cfg(any(windows, target_os = "macos", test))]
 use staging::StagedInstaller;
+#[cfg(all(windows, feature = "windows-setup"))]
+mod arm_setup;
+#[cfg(all(windows, feature = "windows-setup"))]
+#[doc(hidden)]
+pub use arm_setup::run_native_setup;
 
 static JSON_UPDATE_MODE: AtomicBool = AtomicBool::new(false);
 
@@ -41,6 +46,10 @@ const MSI_GLOBAL_ASSET: &str = "tr300-x86_64-pc-windows-msvc.msi";
 const MSI_CORPORATE_ASSET: &str = "tr300-x86_64-pc-windows-msvc-corporate.msi";
 const EXE_GLOBAL_ASSET: &str = "tr300-x86_64-pc-windows-msvc-setup.exe";
 const EXE_CORPORATE_ASSET: &str = "tr300-x86_64-pc-windows-msvc-corporate-setup.exe";
+const ARM_MSI_GLOBAL_ASSET: &str = "tr300-aarch64-pc-windows-msvc.msi";
+const ARM_MSI_CORPORATE_ASSET: &str = "tr300-aarch64-pc-windows-msvc-corporate.msi";
+const ARM_EXE_GLOBAL_ASSET: &str = "tr300-aarch64-pc-windows-msvc-setup.exe";
+const ARM_EXE_CORPORATE_ASSET: &str = "tr300-aarch64-pc-windows-msvc-corporate-setup.exe";
 const MAC_PKG_ASSET: &str = "tr300-universal-apple-darwin.pkg";
 #[cfg(any(test, target_os = "macos"))]
 const MAC_PKG_ID: &str = "com.qubetx.tr300.pkg";
@@ -351,7 +360,8 @@ pub fn run(config: &Config) -> i32 {
 
     let current = VERSION.to_string();
 
-    if !is_newer(&current, &latest) {
+    let channel = detect_install_channel();
+    if !update_needed(&current, &latest, channel) {
         println!(
             "  {} {}",
             green(success_icon(config), config),
@@ -371,7 +381,6 @@ pub fn run(config: &Config) -> i32 {
         latest,
     );
 
-    let channel = detect_install_channel();
     let strategies = build_strategy_list(channel);
     if let Some(strategy) = strategies.first() {
         println!(
@@ -463,7 +472,7 @@ fn run_json() -> i32 {
     };
 
     let current = VERSION.to_string();
-    let update_available = is_newer(&current, &latest);
+    let update_available = update_needed(&current, &latest, channel);
 
     if !update_available {
         let mut payload = serde_json::json!({
@@ -902,18 +911,22 @@ fn try_strategy_inner(strategy: UpdateStrategy, latest: &str) -> Result<(), Stra
             try_installer_powershell(latest)?;
             verify_installer_post_install(latest, "PowerShell installer")
         }
-        UpdateStrategy::MsiGlobal => {
-            try_msi_install(&release_asset_url(latest, MSI_GLOBAL_ASSET), latest)
-        }
-        UpdateStrategy::MsiCorporate => {
-            try_msi_install(&release_asset_url(latest, MSI_CORPORATE_ASSET), latest)
-        }
-        UpdateStrategy::ExeGlobal => {
-            try_exe_install(&release_asset_url(latest, EXE_GLOBAL_ASSET), latest)
-        }
-        UpdateStrategy::ExeCorporate => {
-            try_exe_install(&release_asset_url(latest, EXE_CORPORATE_ASSET), latest)
-        }
+        UpdateStrategy::MsiGlobal => try_msi_install(
+            &release_asset_url(latest, native_asset(MSI_GLOBAL_ASSET)),
+            latest,
+        ),
+        UpdateStrategy::MsiCorporate => try_msi_install(
+            &release_asset_url(latest, native_asset(MSI_CORPORATE_ASSET)),
+            latest,
+        ),
+        UpdateStrategy::ExeGlobal => try_exe_install(
+            &release_asset_url(latest, native_asset(EXE_GLOBAL_ASSET)),
+            latest,
+        ),
+        UpdateStrategy::ExeCorporate => try_exe_install(
+            &release_asset_url(latest, native_asset(EXE_CORPORATE_ASSET)),
+            latest,
+        ),
         UpdateStrategy::MacPkg => try_macos_pkg_install(latest),
     }
 }
@@ -1497,6 +1510,61 @@ fn recovery_asset_for_channel(channel: InstallChannel) -> Option<&'static str> {
         InstallChannel::MacPkg => Some(MAC_PKG_ASSET),
         InstallChannel::Cargo | InstallChannel::Unknown => None,
     }
+    .map(native_asset)
+}
+
+fn arm64_windows_host() -> bool {
+    #[cfg(windows)]
+    {
+        crate::collectors::platform::windows::machine_types()
+            .is_some_and(|(_, native)| native == 0xaa64)
+            || cfg!(target_arch = "aarch64")
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+fn native_asset(x64: &'static str) -> &'static str {
+    windows_asset_for_host(x64, arm64_windows_host())
+}
+
+fn windows_asset_for_host(x64: &'static str, arm64: bool) -> &'static str {
+    if !arm64 {
+        return x64;
+    }
+    match x64 {
+        MSI_GLOBAL_ASSET => ARM_MSI_GLOBAL_ASSET,
+        MSI_CORPORATE_ASSET => ARM_MSI_CORPORATE_ASSET,
+        EXE_GLOBAL_ASSET => ARM_EXE_GLOBAL_ASSET,
+        EXE_CORPORATE_ASSET => ARM_EXE_CORPORATE_ASSET,
+        other => other,
+    }
+}
+
+fn update_needed(current: &str, latest: &str, channel: InstallChannel) -> bool {
+    let emulated_x64 = cfg!(all(windows, target_arch = "x86_64")) && arm64_windows_host();
+    update_needed_for_host(current, latest, channel, emulated_x64)
+}
+
+fn update_needed_for_host(
+    current: &str,
+    latest: &str,
+    channel: InstallChannel,
+    emulated_x64: bool,
+) -> bool {
+    is_newer(current, latest)
+        || (current == latest
+            && emulated_x64
+            && matches!(
+                channel,
+                InstallChannel::PowerShellInstaller
+                    | InstallChannel::MsiGlobal
+                    | InstallChannel::MsiCorporate
+                    | InstallChannel::ExeGlobal
+                    | InstallChannel::ExeCorporate
+            ))
 }
 
 fn run_command_status(launcher: &str, args: &[&str]) -> Result<(), StrategyError> {
@@ -2109,6 +2177,8 @@ fn verify_cargo_post_install(expected: &str) -> Result<(), StrategyError> {
 /// running installation. Installer exit code 0 alone is not sufficient: a
 /// PATH conflict or locked destination can leave the old executable in place.
 fn verify_installer_post_install(expected: &str, label: &str) -> Result<(), StrategyError> {
+    #[cfg(windows)]
+    verify_windows_native_pair().map_err(StrategyError::Runtime)?;
     match reexec_installed_version() {
         Some(installed) if post_install_version_ok(&installed, expected) => {
             verify_report_post_install(expected, label)
@@ -2135,6 +2205,7 @@ fn verify_installer_post_install(expected: &str, label: &str) -> Result<(), Stra
 /// has a metadata suffix.
 #[cfg(windows)]
 fn verify_post_install(expected: &str) -> Result<(), String> {
+    verify_windows_native_pair()?;
     let installed = reexec_installed_version()
         .ok_or_else(|| "Failed to run `tr300 --version` to confirm the install".to_string())?;
     if post_install_version_ok(&installed, expected) {
@@ -2149,6 +2220,41 @@ fn verify_post_install(expected: &str) -> Result<(), String> {
             installed, expected
         ))
     }
+}
+
+#[cfg(windows)]
+fn verify_windows_native_pair() -> Result<(), String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let binary = installed_tr300_path().ok_or("Could not resolve the installed binary")?;
+    let native = if arm64_windows_host() { 0xaa64 } else { 0x8664 };
+    for path in [&binary, &binary.with_file_name("report.exe")] {
+        let pe_machine = || -> std::io::Result<u16> {
+            let mut file = std::fs::File::open(path)?;
+            let mut dos = [0; 64];
+            file.read_exact(&mut dos)?;
+            if &dos[..2] != b"MZ" {
+                return Err(std::io::Error::other("missing MZ signature"));
+            }
+            file.seek(SeekFrom::Start(
+                u32::from_le_bytes(dos[60..].try_into().unwrap()) as u64,
+            ))?;
+            let mut pe = [0; 6];
+            file.read_exact(&mut pe)?;
+            if &pe[..4] != b"PE\0\0" {
+                return Err(std::io::Error::other("missing PE signature"));
+            }
+            Ok(u16::from_le_bytes([pe[4], pe[5]]))
+        };
+        let actual = pe_machine()
+            .map_err(|e| format!("Could not verify the installed {}: {e}", path.display()))?;
+        if actual != native {
+            return Err(format!(
+                "{} has PE machine {actual:#06x}, expected native Windows machine {native:#06x}",
+                path.display()
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Download the matching MSI, verify its SHA256, re-run it via
@@ -2870,6 +2976,11 @@ pub(crate) fn detect_install_origin() -> InstallOrigin {
         return InstallOrigin::Unknown;
     };
     let exe = exe.to_string_lossy();
+    // A previous user's delivery marker can outlive a machine-wide upgrade.
+    // The registered package is authoritative for the verified destination.
+    if let Some(origin) = detect_registered_installer(&exe) {
+        return origin;
+    }
     if let Some(origin) = read_install_source_marker(&exe) {
         // One HKCU marker can outlive an old/coexisting install. Trust it only
         // when its edition scope matches the binary that is actually running.
@@ -2883,9 +2994,6 @@ pub(crate) fn detect_install_origin() -> InstallOrigin {
         if scope_matches {
             return origin;
         }
-    }
-    if let Some(origin) = detect_registered_installer(&exe) {
-        return origin;
     }
     classify_install_path(&exe)
 }
@@ -2902,7 +3010,9 @@ fn detect_registered_installer(exe_path: &str) -> Option<InstallOrigin> {
     use winreg::RegKey;
 
     let global = is_global_install_path(exe_path);
-    let corporate = is_corporate_install_path(exe_path);
+    let running = std::path::Path::new(exe_path);
+    let corporate = is_corporate_install_path(exe_path)
+        || crate::migrate::corporate_msi_owns_report(&running.with_file_name("report.exe"));
     if !global && !corporate {
         return None;
     }
@@ -2915,6 +3025,9 @@ fn detect_registered_installer(exe_path: &str) -> Option<InstallOrigin> {
     let mut candidates = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for (root_name, root) in roots {
+        if (root_name == "hklm") != global {
+            continue;
+        }
         for view in views {
             let Ok(uninstall) = root.open_subkey_with_flags(
                 "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
@@ -2932,6 +3045,15 @@ fn detect_registered_installer(exe_path: &str) -> Option<InstallOrigin> {
                 let uninstall_string: String =
                     entry.get_value("UninstallString").unwrap_or_default();
                 let windows_installer: u32 = entry.get_value("WindowsInstaller").unwrap_or(0);
+                if !install_location.is_empty() {
+                    let registered_bin = std::path::Path::new(&install_location).join("bin");
+                    if !running.parent().is_some_and(|bin| {
+                        bin.as_os_str()
+                            .eq_ignore_ascii_case(registered_bin.as_os_str())
+                    }) {
+                        continue;
+                    }
+                }
                 let Some(origin) = classify_registered_installer_entry(
                     global,
                     &display,
@@ -2940,6 +3062,16 @@ fn detect_registered_installer(exe_path: &str) -> Option<InstallOrigin> {
                     windows_installer == 1,
                 ) else {
                     continue;
+                };
+                let comments: String = entry.get_value("Comments").unwrap_or_default();
+                let origin = if windows_installer == 1 && comments == "TR-300 native ARM64 setup" {
+                    if global {
+                        InstallOrigin::ExeGlobal
+                    } else {
+                        InstallOrigin::ExeCorporate
+                    }
+                } else {
+                    origin
                 };
                 // Registry redirection can expose the same product identity in
                 // both enumeration views. Count that product once, but retain
@@ -3032,6 +3164,33 @@ fn is_corporate_install_path(exe_path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arm64_windows_update_preserves_channel_and_migrates_an_emulated_pair_once() {
+        for (x64, arm64) in [
+            (MSI_GLOBAL_ASSET, ARM_MSI_GLOBAL_ASSET),
+            (MSI_CORPORATE_ASSET, ARM_MSI_CORPORATE_ASSET),
+            (EXE_GLOBAL_ASSET, ARM_EXE_GLOBAL_ASSET),
+            (EXE_CORPORATE_ASSET, ARM_EXE_CORPORATE_ASSET),
+        ] {
+            assert_eq!(windows_asset_for_host(x64, true), arm64);
+            assert_eq!(windows_asset_for_host(x64, false), x64);
+        }
+        for channel in [
+            InstallChannel::MsiGlobal,
+            InstallChannel::MsiCorporate,
+            InstallChannel::ExeGlobal,
+            InstallChannel::ExeCorporate,
+            InstallChannel::PowerShellInstaller,
+        ] {
+            assert!(update_needed_for_host("5.4.0", "5.4.0", channel, true));
+            assert!(!update_needed_for_host("5.4.0", "5.4.0", channel, false));
+            assert!(!update_needed_for_host("5.4.0", "5.3.0", channel, true));
+        }
+        for channel in [InstallChannel::Cargo, InstallChannel::Unknown] {
+            assert!(!update_needed_for_host("5.4.0", "5.4.0", channel, true));
+        }
+    }
 
     #[cfg(windows)]
     #[test]
@@ -3845,7 +4004,7 @@ TeamIdentifier=M9D5379H93\n";
         assert_eq!(payload["official_releases_url"], RELEASES_PAGE);
         assert_eq!(
             payload["exact_installer_url"],
-            release_asset_url("4.0.0", MSI_GLOBAL_ASSET)
+            release_asset_url("4.0.0", native_asset(MSI_GLOBAL_ASSET))
         );
     }
 

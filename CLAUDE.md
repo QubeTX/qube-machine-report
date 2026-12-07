@@ -425,6 +425,10 @@ establish AMD64 Linux/Raspberry Pi physical acceptance.
 
 Auto-generates `man/tr300.1` man page at build time using `clap_mangen`. Reads CLI definition via `include!("src/cli.rs")`.
 
+## GPU collection
+
+Both executable names share the Rust GPU collector. Keep adapter identity with each reading and retain missing measurements as optional. Only the full report and GPU command may sample interval-based Windows counters. The adaptive startup renderer uses readings that fit the fast collection budget. See [Microsoft’s WDDM GPU counter definitions](https://devblogs.microsoft.com/directx/gpus-in-the-task-manager/) and [Linux amdgpu thermal and power interfaces](https://docs.kernel.org/gpu/amdgpu/thermal.html).
+
 ## Code Patterns
 
 ### Adding a New Collector Field

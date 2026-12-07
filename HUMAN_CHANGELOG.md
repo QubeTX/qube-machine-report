@@ -11,6 +11,13 @@ file is the user-facing summary.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.4.0] - 2026-12-07
+
+### Added
+
+- Run `tr300 gpu` to see which graphics cards are busy, how much memory they use, and what their drivers can tell you about temperature and power. The regular report and startup summary show a shorter reading when available.
+- Windows on Arm PCs can use a native download, including an installer for a single account without administrator rights.
+
 ## [5.3.0] - 2026-12-01
 
 ### Added

@@ -581,7 +581,7 @@ jobs:
             tr300-dist-installer.ps1 tr300-dist-installer.sh
             tr300-installer.ps1 tr300-installer.sh
             tr300-x86_64-apple-darwin.tar.xz tr300-x86_64-apple-darwin.tar.xz.sha256
-            tr300-x86_64-pc-windows-msvc.msi tr300-x86_64-pc-windows-msvc.msi.sha256
+            tr300-aarch64-pc-windows-msvc.zip tr300-aarch64-pc-windows-msvc.zip.sha256
             tr300-x86_64-pc-windows-msvc.zip tr300-x86_64-pc-windows-msvc.zip.sha256
             tr300-x86_64-unknown-linux-gnu.tar.xz tr300-x86_64-unknown-linux-gnu.tar.xz.sha256
             tr300-x86_64-unknown-linux-musl.tar.xz tr300-x86_64-unknown-linux-musl.tar.xz.sha256
@@ -2631,7 +2631,7 @@ jobs:
           path: ${{ runner.temp }}/tr300-macos-native-validation-${{ matrix.arch }}.json
 
   publish:
-    name: Complete and publish the exact 34-asset GitHub Release
+    name: Complete and publish the exact 44-asset GitHub Release
     needs: [build, validate, source-custody]
     runs-on: ubuntu-24.04
     environment: release-publishing
@@ -3078,12 +3078,22 @@ jobs:
           windows_zip_hash=$(sha256sum "$windows_zip"); windows_zip_hash=${windows_zip_hash%% *}
           [[ "sha256:$windows_zip_hash" == "$windows_artifact_digest" ]]
           windows_names=(
+            tr300-x86_64-pc-windows-msvc.msi
+            tr300-x86_64-pc-windows-msvc.msi.sha256
             tr300-x86_64-pc-windows-msvc-corporate.msi
             tr300-x86_64-pc-windows-msvc-corporate.msi.sha256
             tr300-x86_64-pc-windows-msvc-setup.exe
             tr300-x86_64-pc-windows-msvc-setup.exe.sha256
             tr300-x86_64-pc-windows-msvc-corporate-setup.exe
             tr300-x86_64-pc-windows-msvc-corporate-setup.exe.sha256
+            tr300-aarch64-pc-windows-msvc.msi
+            tr300-aarch64-pc-windows-msvc.msi.sha256
+            tr300-aarch64-pc-windows-msvc-corporate.msi
+            tr300-aarch64-pc-windows-msvc-corporate.msi.sha256
+            tr300-aarch64-pc-windows-msvc-setup.exe
+            tr300-aarch64-pc-windows-msvc-setup.exe.sha256
+            tr300-aarch64-pc-windows-msvc-corporate-setup.exe
+            tr300-aarch64-pc-windows-msvc-corporate-setup.exe.sha256
           )
           windows_directory="$work_directory/windows-assets"
           mkdir -m 700 "$windows_directory"
@@ -3308,7 +3318,7 @@ jobs:
               .upstream_run_attempt == $windows_attempt and
               .windows_artifact_id == $windows_artifact and
               .windows_artifact_digest == $windows_digest and
-              (.release_assets | length) == 30 and
+              (.release_assets | length) == 40 and
               ([.release_assets[] | select(.name == "tr300-installer.sh")] | length) == 1 and
               ([.release_assets[] | select(.name == "tr300-installer.sh")][0] |
                 .digest == $managed_digest and .size == $managed_size) and
@@ -3327,7 +3337,7 @@ jobs:
                 (.digest | type == "string" and test("^sha256:[0-9a-f]{64}$"))] | all)
             ' "$validation_manifest" >/dev/null
 
-          # Prove that the private draft still consists of the exact 30 asset
+          # Prove that the private draft still consists of the exact 40 asset
           # identities and bytes accepted by the Windows matrix.
           gh api "repos/$REPOSITORY/releases/$RELEASE_ID" \
             > "$work_directory/validated-draft.json"
@@ -3368,7 +3378,7 @@ jobs:
           mapfile -d '' -t validated_draft_entries < <(
             find "$validated_draft_directory" -mindepth 1 -maxdepth 1 -print0
           )
-          [[ ${#validated_draft_entries[@]} -eq 30 ]]
+          [[ ${#validated_draft_entries[@]} -eq 40 ]]
           while IFS=$'\t' read -r name digest size; do
             [[ "$digest" =~ ^sha256:([0-9a-f]{64})$ ]]
             validated_digest=${BASH_REMATCH[1]}
@@ -3468,7 +3478,7 @@ jobs:
             tr300-aarch64-unknown-linux-gnu.tar.xz tr300-aarch64-unknown-linux-gnu.tar.xz.sha256
             tr300-dist-installer.ps1 tr300-dist-installer.sh tr300-installer.ps1 tr300-installer.sh
             tr300-x86_64-apple-darwin.tar.xz tr300-x86_64-apple-darwin.tar.xz.sha256
-            tr300-x86_64-pc-windows-msvc.msi tr300-x86_64-pc-windows-msvc.msi.sha256
+            tr300-aarch64-pc-windows-msvc.zip tr300-aarch64-pc-windows-msvc.zip.sha256
             tr300-x86_64-pc-windows-msvc.zip tr300-x86_64-pc-windows-msvc.zip.sha256
             tr300-x86_64-unknown-linux-gnu.tar.xz tr300-x86_64-unknown-linux-gnu.tar.xz.sha256
             tr300-x86_64-unknown-linux-musl.tar.xz tr300-x86_64-unknown-linux-musl.tar.xz.sha256
@@ -3487,7 +3497,7 @@ jobs:
             "$work_directory/release-before.json" >/dev/null
           mapfile -t existing_assets < <(jq -r '.assets[].name' "$work_directory/release-before.json" | sort)
           mapfile -t expected_sorted < <(printf '%s\n' "${expected_before[@]}" | sort)
-          [[ ${#existing_assets[@]} -eq 30 ]]
+          [[ ${#existing_assets[@]} -eq 40 ]]
           [[ "$(printf '%s\n' "${existing_assets[@]}")" == "$(printf '%s\n' "${expected_sorted[@]}")" ]]
           public_windows="$work_directory/public-windows"
           mkdir -m 700 "$public_windows"
@@ -3534,7 +3544,7 @@ jobs:
           mkdir -m 700 "$final_directory"
           gh release download "$RELEASE_TAG" --repo "$REPOSITORY" --dir "$final_directory"
           mapfile -d '' -t final_entries < <(find "$final_directory" -mindepth 1 -maxdepth 1 -print0)
-          [[ ${#final_entries[@]} -eq 34 ]]
+          [[ ${#final_entries[@]} -eq 44 ]]
           declare -A final_by_name=()
           for path in "${final_entries[@]}"; do
             name=${path##*/}
@@ -3639,7 +3649,7 @@ jobs:
           gh api "repos/$REPOSITORY/releases/tags/$RELEASE_TAG" > "$RUNNER_TEMP/public-release.json"
           jq -e --arg sha "$EXPECTED_SHA" '
             .target_commitish == $sha and .draft == false and .prerelease == false and
-            (.assets | length) == 34 and ([.assets[].size > 0] | all)
+            (.assets | length) == 44 and ([.assets[].size > 0] | all)
           ' "$RUNNER_TEMP/public-release.json" >/dev/null
           [[ "$(gh api "repos/$REPOSITORY/releases/latest" --jq .tag_name)" == "$RELEASE_TAG" ]]
           mkdir "$DOWNLOAD_DIRECTORY"

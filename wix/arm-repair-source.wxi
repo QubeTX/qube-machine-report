@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Include xmlns="http://schemas.microsoft.com/wix/2006/wi">
+    <!-- A staged updater/EXE deletes installer.msi after the service exits.
+         The full source remains under the installed product for offline repair.
+         OriginalDatabase is supplied by Windows Installer; its private copy is
+         set only for a new product and for the two supported source filenames. -->
+    <SetProperty Id="ArmOriginalMsi" Value="[OriginalDatabase]" After="CostFinalize">
+        <![CDATA[NOT Installed AND ((OriginalDatabase ~>> "\installer.msi") OR (OriginalDatabase ~>> "\$(var.ArmMsiName)"))]]>
+    </SetProperty>
+    <SetProperty Id="SOURCELIST" Value="[ArmRepairFolder]" After="CostFinalize">NOT Installed</SetProperty>
+    <DirectoryRef Id="APPLICATIONFOLDER">
+        <Directory Id="ArmRepairFolder" Name="InstallerSource">
+            <Component Id="ArmRepairSource" Guid="$(var.ArmRepairGuid)" KeyPath="yes">
+                <CreateFolder/>
+                <CopyFile Id="CopyArmRepairSource" SourceProperty="ArmOriginalMsi" DestinationDirectory="ArmRepairFolder"/>
+                <RemoveFile Id="RemoveStagedArmRepairSource" Name="installer.msi" On="uninstall"/>
+                <RemoveFile Id="RemoveNamedArmRepairSource" Name="$(var.ArmMsiName)" On="uninstall"/>
+            </Component>
+        </Directory>
+    </DirectoryRef>
+</Include>

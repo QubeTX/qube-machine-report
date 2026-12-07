@@ -218,12 +218,13 @@ pub fn supplement_startup(info: &mut crate::SystemInfo) {
 pub fn collect(mode: CollectMode) -> PlatformInfo {
     // Cheap native registry walk serves both modes.
     let gpus_fast = get_gpus_fast();
+    let pending = crate::gpu::windows::begin(crate::gpu::Depth::Summary(mode), &gpus_fast);
 
     // In fast mode, skip slow collectors but retain the bounded NVIDIA thermal
     // read by explicit product decision. Windows does not expose a trusted
     // built-in CPU package sensor, so CPU temperature remains absent.
     if mode == CollectMode::Fast {
-        let gpu_temp_celsius = get_gpu_temp_windows(&gpus_fast, mode);
+        let (gpu_readings, gpu_temp_celsius) = pending.finish(&gpus_fast);
         return PlatformInfo {
             os_build: None,
             architecture: get_architecture(),
@@ -233,7 +234,8 @@ pub fn collect(mode: CollectMode) -> PlatformInfo {
             boot_mode: None,
             virtualization: None,
             macos_codename: None,
-            gpus: gpus_fast.clone(),
+            gpus: gpus_fast,
+            gpu_readings,
             terminal: get_terminal_fast(),
             shell: None,
             machine_model: None,
@@ -402,7 +404,7 @@ pub fn collect(mode: CollectMode) -> PlatformInfo {
     // One Toolhelp snapshot serves both terminal and shell detection — they
     // each walked the full process table before.
     let ancestry = process_ancestry();
-    let gpu_temp_celsius = get_gpu_temp_windows(&gpus, mode);
+    let (gpu_readings, gpu_temp_celsius) = pending.finish(&gpus);
 
     PlatformInfo {
         os_build: None,
@@ -413,6 +415,7 @@ pub fn collect(mode: CollectMode) -> PlatformInfo {
         display_server: Some("DWM".to_string()),
         macos_codename: None,
         gpus,
+        gpu_readings,
         architecture: get_architecture(),
         machine_model,
         cpu_core_topology: get_cpu_core_topology_native(),
@@ -544,45 +547,6 @@ fn bitlocker_method_name(method: u32) -> String {
     }
 }
 
-/// Discrete GPU temperature via `nvidia-smi` — probed only when an NVIDIA
-/// adapter was detected, so AMD/Intel-only machines never pay the spawn.
-/// Works in both fast and full modes by explicit product decision.
-fn get_gpu_temp_windows(gpus: &[String], mode: CollectMode) -> Option<f64> {
-    if !gpus
-        .iter()
-        .any(|gpu| gpu.to_ascii_lowercase().contains("nvidia"))
-    {
-        return None;
-    }
-    let stdout = run_system_stdout(
-        "nvidia-smi",
-        [
-            "--query-gpu=temperature.gpu",
-            "--format=csv,noheader,nounits",
-        ],
-        gpu_temp_timeout(mode),
-    )?;
-    parse_nvidia_smi_temp(&stdout)
-}
-
-fn gpu_temp_timeout(mode: CollectMode) -> CommandTimeout {
-    match mode {
-        CollectMode::Fast => CommandTimeout::Fast,
-        CollectMode::Full => CommandTimeout::Normal,
-    }
-}
-
-/// Hottest valid CSV value inside the plausibility window. Malformed, `N/A`,
-/// non-finite, and out-of-range lines are ignored independently so one broken
-/// adapter cannot hide a valid reading from another NVIDIA GPU.
-fn parse_nvidia_smi_temp(stdout: &str) -> Option<f64> {
-    stdout
-        .lines()
-        .filter_map(|line| line.trim().parse::<f64>().ok())
-        .filter(|value| value.is_finite() && (-20.0..150.0).contains(value))
-        .max_by(f64::total_cmp)
-}
-
 /// Get terminal name using only env vars (no PowerShell)
 fn get_terminal_fast() -> Option<String> {
     if env::var("WT_SESSION").is_ok_and(|value| !value.trim().is_empty()) {
@@ -596,7 +560,7 @@ fn get_terminal_fast() -> Option<String> {
 
 /// Get GPU names from the registry Display class (fast, no WMI/PowerShell,
 /// no subprocess — native reads are sub-millisecond vs a reg.exe spawn).
-fn get_gpus_fast() -> Vec<String> {
+pub(crate) fn get_gpus_fast() -> Vec<String> {
     let mut gpus = Vec::new();
     let Ok(class_root) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(
         r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}",
@@ -831,6 +795,7 @@ fn cpuid_hypervisor_brand() -> Option<String> {
 }
 
 /// Map CPUID hypervisor vendor string to a friendly name.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 fn map_hypervisor_vendor(raw: &str) -> String {
     match raw {
         "KVMKVMKVM" | "KVMKVMKVM\0\0\0" => "KVM".to_string(),
@@ -1348,7 +1313,7 @@ const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
 const IMAGE_FILE_MACHINE_ARM: u16 = 0x01C0;
 const IMAGE_FILE_MACHINE_ARM64: u16 = 0xAA64;
 
-fn get_architecture() -> Option<String> {
+pub(crate) fn machine_types() -> Option<(u16, u16)> {
     let mut process_machine: u16 = 0;
     let mut native_machine: u16 = 0;
     // SAFETY: IsWow64Process2 takes a HANDLE and two *mut u16 outputs; we pass
@@ -1360,9 +1325,13 @@ fn get_architecture() -> Option<String> {
             &mut native_machine,
         )
     };
-    if ok == 0 {
+    (ok != 0).then_some((process_machine, native_machine))
+}
+
+fn get_architecture() -> Option<String> {
+    let Some((process_machine, native_machine)) = machine_types() else {
         return Some(std::env::consts::ARCH.to_string());
-    }
+    };
     let host = match native_machine {
         IMAGE_FILE_MACHINE_AMD64 => "x86_64",
         IMAGE_FILE_MACHINE_ARM64 => "aarch64",
@@ -1888,29 +1857,28 @@ fn normalize_powershell_battery_status(battery: &str) -> Option<String> {
 // + filtering known software names by string is a layered safeguard
 // against future WMI configs that re-introduce the issue. Strict
 // substring match on `Description` — case-insensitive.
-fn filter_software_gpus(gpus: Vec<String>) -> Vec<String> {
+pub(crate) fn is_hardware_gpu(name: &str) -> bool {
     const SOFTWARE_GPU_NEEDLES: &[&str] = &[
-        "Microsoft Basic Render Driver",
-        "Microsoft Basic Display",
-        "Microsoft Hyper-V Video",
-        "Microsoft Remote Display Adapter",
-        "Microsoft Indirect Display",
-        "RDPDD Chained DD",
-        "RDP Encoder Mirror",
+        "microsoft basic render driver",
+        "microsoft basic display",
+        "microsoft hyper-v video",
+        "microsoft remote display adapter",
+        "microsoft indirect display",
+        "rdpdd chained dd",
+        "rdp encoder mirror",
     ];
+    let name = name.trim().to_ascii_lowercase();
+    !name.is_empty()
+        && !SOFTWARE_GPU_NEEDLES
+            .iter()
+            .any(|needle| name.contains(needle))
+}
+
+fn filter_software_gpus(gpus: Vec<String>) -> Vec<String> {
     let mut filtered: Vec<String> = Vec::new();
     for name in gpus {
         let name = name.trim();
-        if name.is_empty() {
-            continue;
-        }
-        let is_software = {
-            let lower = name.to_lowercase();
-            SOFTWARE_GPU_NEEDLES
-                .iter()
-                .any(|n| lower.contains(&n.to_lowercase()))
-        };
-        if !is_software
+        if is_hardware_gpu(name)
             && !filtered
                 .iter()
                 .any(|existing| existing.eq_ignore_ascii_case(name))
@@ -2369,8 +2337,9 @@ mod thermal_tests {
                 std::env::var_os("TR300_TEST_NVIDIA_PROGRAMS").map(std::path::PathBuf::from)
             );
             for mode in [CollectMode::Fast, CollectMode::Full] {
-                assert_eq!(get_gpu_temp_windows(&["Intel fixture".into()], mode), None);
-                let _ = get_gpu_temp_windows(&["NVIDIA fixture".into()], mode);
+                let names = vec!["NVIDIA fixture".into()];
+                let _ = crate::gpu::windows::begin(crate::gpu::Depth::Summary(mode), &names)
+                    .finish(&names);
             }
             return;
         }
@@ -2440,34 +2409,6 @@ fn main() {
             !attack_marker.exists(),
             "the collector executed the planted NVIDIA helper"
         );
-    }
-
-    #[test]
-    fn parses_hottest_valid_nvidia_smi_temperature() {
-        assert_eq!(parse_nvidia_smi_temp("61\n"), Some(61.0));
-        assert_eq!(parse_nvidia_smi_temp("55\r\n61\r\n"), Some(61.0));
-        assert_eq!(
-            parse_nvidia_smi_temp("N/A\r\nnot-a-number\n48, ignored\n72\n"),
-            Some(72.0)
-        );
-        assert_eq!(parse_nvidia_smi_temp(""), None);
-        assert_eq!(parse_nvidia_smi_temp("not-a-number\n"), None);
-        assert_eq!(parse_nvidia_smi_temp("48, ignored\n"), None);
-    }
-
-    #[test]
-    fn nvidia_smi_implausible_values_are_rejected() {
-        assert_eq!(parse_nvidia_smi_temp("999\n"), None);
-        // Below the -20 C floor — no real GPU reports this.
-        assert_eq!(parse_nvidia_smi_temp("-40\n"), None);
-        assert_eq!(parse_nvidia_smi_temp("-999\n"), None);
-        assert_eq!(parse_nvidia_smi_temp("NaN\ninf\nN/A\n"), None);
-    }
-
-    #[test]
-    fn gpu_temperature_timeout_tracks_collection_mode() {
-        assert_eq!(gpu_temp_timeout(CollectMode::Fast), CommandTimeout::Fast);
-        assert_eq!(gpu_temp_timeout(CollectMode::Full), CommandTimeout::Normal);
     }
 }
 

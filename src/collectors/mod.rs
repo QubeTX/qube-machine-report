@@ -62,6 +62,8 @@ pub struct SystemInfo {
     pub raw_load_5m: Option<f64>,
     pub raw_load_15m: Option<f64>,
     pub gpus: Vec<String>,
+    /// Per-adapter readings available within this report's probe budget.
+    pub gpu_readings: Vec<crate::gpu::Adapter>,
     pub cpu_core_topology: Option<String>,
 
     // Disk Section
@@ -232,6 +234,7 @@ impl SystemInfo {
             raw_load_5m: cpu_info.raw_load_5m,
             raw_load_15m: cpu_info.raw_load_15m,
             gpus: platform_info.gpus,
+            gpu_readings: platform_info.gpu_readings,
             cpu_core_topology: platform_info.cpu_core_topology,
             disk_used_bytes: disk_used,
             disk_total_bytes: disk_total,

@@ -10,6 +10,7 @@ use std::path::Path;
 /// Linux is already fast (reads /proc, env vars) — minimal skips in fast mode.
 pub fn collect(mode: CollectMode) -> PlatformInfo {
     let hardware_details = get_hardware_details(mode, crate::is_elevated());
+    let gpu_readings = crate::gpu::collect(crate::gpu::Depth::Summary(mode));
 
     PlatformInfo {
         os_build: None,
@@ -23,7 +24,8 @@ pub fn collect(mode: CollectMode) -> PlatformInfo {
         virtualization: detect_virtualization(mode),
         windows_edition: None,
         macos_codename: None,
-        gpus: get_gpus(), // lspci is fast (~10-20ms), /sys/class/drm fallback is instant
+        gpus: gpu_readings.iter().map(|gpu| gpu.name.clone()).collect(),
+        gpu_readings,
         architecture: get_architecture(),
         machine_model: get_machine_model(),
         cpu_core_topology: None,
@@ -223,7 +225,7 @@ fn detect_virtualization(mode: CollectMode) -> Option<String> {
 /// GPU. Splitting on the *first* `": "` is correct for default `lspci` output:
 /// the bus address (`00:02.0`) contains a colon but never a colon-space, so the
 /// first `": "` is always the class/device separator. Pure + testable.
-fn parse_lspci_gpu_line(line: &str) -> Option<String> {
+pub(crate) fn parse_lspci_gpu_line(line: &str) -> Option<String> {
     let (class_part, device) = line.split_once(": ")?;
     let class = class_part.to_lowercase();
     if class.contains("vga")
@@ -238,70 +240,7 @@ fn parse_lspci_gpu_line(line: &str) -> Option<String> {
     None
 }
 
-/// Get GPU names
-fn get_gpus() -> Vec<String> {
-    let mut gpus = Vec::new();
-
-    // Never let PATH or the current directory supply a GPU probe executable.
-    let lspci = [
-        "/usr/bin/lspci",
-        "/usr/sbin/lspci",
-        "/bin/lspci",
-        "/sbin/lspci",
-    ]
-    .into_iter()
-    .find(|program| Path::new(program).is_file());
-    if let Some(stdout) =
-        lspci.and_then(|program| run_system_stdout_no_args(program, CommandTimeout::Normal))
-    {
-        for line in stdout.lines() {
-            if let Some(name) = parse_lspci_gpu_line(line) {
-                gpus.push(name);
-            }
-        }
-    }
-
-    // Raspberry Pi 4 GPUs are platform devices, not PCI display controllers.
-    // Device-tree compatibility is a stable hardware identity and avoids
-    // double-counting VC4 display and V3D render nodes.
-    if gpus.is_empty() {
-        if let Ok(compatible) = fs::read("/sys/firmware/devicetree/base/compatible") {
-            if let Some(gpu) = raspberry_pi_gpu_from_compatible(&compatible) {
-                gpus.push(gpu);
-            }
-        }
-    }
-
-    // Fallback: check /sys/class/drm and use the bound driver when available.
-    if !gpus.is_empty() {
-        return gpus;
-    } else if let Ok(entries) = fs::read_dir("/sys/class/drm") {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with("card") && !name.contains('-') {
-                let driver = fs::read_link(entry.path().join("device/driver"))
-                    .ok()
-                    .and_then(|path| {
-                        path.file_name()
-                            .map(|name| name.to_string_lossy().to_string())
-                    });
-                let label = match driver.as_deref() {
-                    Some("v3d") | Some("vc4") => "Broadcom VideoCore (V3D)".to_string(),
-                    Some(driver) => format!("{} ({})", driver, name),
-                    None if entry.path().join("device/vendor").exists() => format!("GPU {}", name),
-                    None => continue,
-                };
-                if !gpus.contains(&label) {
-                    gpus.push(label);
-                }
-            }
-        }
-    }
-
-    gpus
-}
-
-fn raspberry_pi_gpu_from_compatible(compatible: &[u8]) -> Option<String> {
+pub(crate) fn raspberry_pi_gpu_from_compatible(compatible: &[u8]) -> Option<String> {
     let compatible = String::from_utf8_lossy(compatible);
     if compatible.contains("brcm,bcm2712") {
         Some("Broadcom VideoCore VII (V3D)".to_string())
@@ -667,7 +606,7 @@ fn hwmon_temp_in_dir(dir: &Path, cpu_labels: bool) -> Option<(u8, f64)> {
 
 /// A present fault attribute must explicitly say zero. Malformed or
 /// unreadable fault state is treated conservatively as a bad channel.
-fn hwmon_temp_channel_faulted(dir: &Path, n: u32) -> bool {
+pub(crate) fn hwmon_temp_channel_faulted(dir: &Path, n: u32) -> bool {
     match fs::read_to_string(dir.join(format!("temp{n}_fault"))) {
         Ok(value) => value.trim().parse::<i64>() != Ok(0),
         Err(error) => error.kind() != std::io::ErrorKind::NotFound,
@@ -1172,7 +1111,7 @@ mod tests {
     #[test]
     fn gpu_probe_ignores_path_and_working_directory_helpers() {
         if crate::collectors::command::test_helpers::is_probe_child() {
-            let _ = get_gpus();
+            let _ = crate::gpu::collect(crate::gpu::Depth::Detailed);
             return;
         }
         crate::collectors::command::test_helpers::assert_probe_ignores_path(
