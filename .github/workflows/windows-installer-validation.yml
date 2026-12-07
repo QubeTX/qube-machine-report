@@ -1341,12 +1341,45 @@ jobs:
             if ($recoveredLines.Count -ne 1) { throw "recovery stdout was not one JSON object" }
             $recovered = $recoveredLines[0] | ConvertFrom-Json
             if ($recoveredExit -ne 0 -or $recovered.install_channel -ne $env:EXPECTED_CHANNEL) {
-              throw "missing-marker ARP recovery failed for $env:KIND"
+              $arp = @($entries | Select-Object PSPath,DisplayName,DisplayVersion,InstallLocation,WindowsInstaller,Comments)
+              $details = Get-Content -LiteralPath $recoveredRun.StderrPath -Raw -ErrorAction SilentlyContinue
+              throw "Missing-marker ARP recovery failed for $env:KIND. Exit $recoveredExit. Result $($recoveredLines[0]). Registered products $(ConvertTo-Json -InputObject $arp -Compress). Stderr $details"
             }
             if ($recovered.install_origin -ne $env:EXPECTED_CHANNEL) {
               throw "missing-marker origin recovery crossed channels: $($recovered.install_origin)"
             }
           }
+
+      - name: Match both installed x64 commands to the frozen release ZIP
+        if: startsWith(matrix.kind, 'msi-') || startsWith(matrix.kind, 'exe-')
+        env:
+          EXE: ${{ steps.install.outputs.exe }}
+          KIND: ${{ matrix.kind }}
+        shell: pwsh
+        run: |
+          $archivePath = (Resolve-Path -LiteralPath 'candidate/tr300-x86_64-pc-windows-msvc.zip').Path
+          $manifest = Get-Content -LiteralPath 'candidate/validation-input-manifest.json' -Raw | ConvertFrom-Json
+          $expected = @($manifest.release_assets | Where-Object name -CEQ ([IO.Path]::GetFileName($archivePath)))
+          $archiveFile = [IO.File]::OpenRead($archivePath)
+          try {
+            $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($archiveFile)).ToLowerInvariant()
+            if ($expected.Count -ne 1 -or $expected[0].digest -cne "sha256:$digest") { throw 'Frozen x64 ZIP digest mismatch' }
+            $archiveFile.Position = 0
+            $zip = [IO.Compression.ZipArchive]::new($archiveFile, [IO.Compression.ZipArchiveMode]::Read, $true)
+            try {
+              foreach ($name in 'tr300.exe', 'report.exe') {
+                $entries = @($zip.Entries | Where-Object FullName -CEQ $name)
+                if ($entries.Count -ne 1 -or !$entries[0].Length) { throw "Expected exactly one $name in frozen x64 ZIP" }
+                $stream = $entries[0].Open()
+                try { $wanted = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) }
+                finally { $stream.Dispose() }
+                $installed = Join-Path (Split-Path -Parent $env:EXE) $name
+                $actual = (Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash
+                if ($actual -ne $wanted) { throw "$env:KIND installed $name SHA-256 $actual, expected $wanted" }
+                Write-Host "$env:KIND installed $name matches the frozen x64 ZIP ($wanted)"
+              }
+            } finally { $zip.Dispose() }
+          } finally { $archiveFile.Dispose() }
 
       - name: Uninstall and verify cleanup
         if: always() && steps.install.outputs.exe != ''
@@ -1638,12 +1671,22 @@ jobs:
             if ($markers -and $markers.PSObject.Properties[$name]) { throw "stale native marker remains: $name" }
           }
 
+      - name: Verify the managed updater after takeover
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $managed = "$HOME\.cargo\bin\tr300.exe"
+          $managedReport = "$HOME\.cargo\bin\report.exe"
           $stdout = Join-Path $env:RUNNER_TEMP 'managed-current.json'
           $stderr = Join-Path $env:RUNNER_TEMP 'managed-current.stderr'
           $update = Start-Process $managed -Wait -PassThru -ArgumentList @('update', '--json') `
             -RedirectStandardOutput $stdout -RedirectStandardError $stderr
           $lines = @(Get-Content -LiteralPath $stdout)
-          if ($update.ExitCode -ne 0 -or $lines.Count -ne 1) { throw 'managed no-op updater JSON failed' }
+          if ($update.ExitCode -ne 0 -or $lines.Count -ne 1) {
+            $details = Get-Content -LiteralPath $stderr -Raw -ErrorAction SilentlyContinue
+            throw "Managed no-op updater failed with exit $($update.ExitCode). Stdout $lines. Stderr $details"
+          }
           $json = $lines[0] | ConvertFrom-Json
           if ($json.install_channel -ne 'powershell-installer' -or
               $json.update_available -ne $false -or $json.success -ne $true) {
@@ -1744,6 +1787,7 @@ jobs:
         env:
           VALIDATION_MODE: ${{ needs.resolve.outputs.validation_mode }}
           PREVIOUS_VERSION: ${{ needs.resolve.outputs.previous_version }}
+          TR300_VALIDATION_API_TOKEN: ${{ github.token }}
         shell: pwsh
         run: ./scripts/test-windows-arm64-lifecycle.ps1 -AssetDirectory candidate -Mode $env:VALIDATION_MODE -PreviousDirectory prior -PreviousVersion $env:PREVIOUS_VERSION
 

@@ -16,6 +16,7 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - Windows installers include everything the two TR-300 commands need to start on a clean PC. This also applies to Windows on Arm.
+- If you choose a custom folder for a Corporate installation on Windows on Arm, TR-300 can find that installation again when you run `tr300 update`.
 
 ## [5.4.0] - 2026-12-07
 

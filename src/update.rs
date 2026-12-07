@@ -3019,11 +3019,14 @@ fn detect_registered_installer(exe_path: &str) -> Result<Option<InstallOrigin>, 
     {
         return Ok(None);
     }
-    let corporate = is_corporate_install_path(exe_path)
-        || crate::migrate::corporate_msi_owns_report(&running.with_file_name("report.exe"));
-    if !global && !corporate {
+    if !running
+        .parent()
+        .and_then(std::path::Path::file_name)
+        .is_some_and(|name| name.eq_ignore_ascii_case("bin"))
+    {
         return Ok(None);
     }
+    let corporate_default = !global && is_corporate_install_path(exe_path);
 
     let roots = [
         ("hkcu", RegKey::predef(HKEY_CURRENT_USER)),
@@ -3033,7 +3036,7 @@ fn detect_registered_installer(exe_path: &str) -> Result<Option<InstallOrigin>, 
     let mut candidates = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for (root_name, root) in roots {
-        if (root_name == "hklm") != global {
+        if global && root_name != "hklm" {
             continue;
         }
         for view in views {
@@ -3044,21 +3047,55 @@ fn detect_registered_installer(exe_path: &str) -> Result<Option<InstallOrigin>, 
                 continue;
             };
             for name in uninstall.enum_keys().filter_map(Result::ok) {
-                let Ok(entry) = uninstall.open_subkey_with_flags(&name, KEY_READ) else {
+                let Ok(entry) = uninstall.open_subkey_with_flags(&name, view) else {
                     continue;
                 };
                 let display: String = entry.get_value("DisplayName").unwrap_or_default();
+                if display
+                    != if global {
+                        "tr300"
+                    } else {
+                        "tr300 (Corporate Edition)"
+                    }
+                {
+                    continue;
+                }
                 let install_location: String =
                     entry.get_value("InstallLocation").unwrap_or_default();
                 let uninstall_string: String =
                     entry.get_value("UninstallString").unwrap_or_default();
                 let windows_installer: u32 = entry.get_value("WindowsInstaller").unwrap_or(0);
+                if !global && windows_installer != 1 && (root_name != "hkcu" || !corporate_default)
+                {
+                    continue;
+                }
                 if !install_location.is_empty() {
                     let registered_bin = std::path::Path::new(&install_location).join("bin");
                     if !running
                         .parent()
                         .is_some_and(|bin| crate::migrate::same_path(bin, &registered_bin))
                     {
+                        continue;
+                    }
+                } else if !global
+                    && !corporate_default
+                    && !crate::migrate::corporate_product_owns_report(
+                        &name,
+                        &running.with_file_name("report.exe"),
+                    )
+                {
+                    // A custom folder needs an exact registered destination
+                    // even for a product in the expected upgrade family.
+                    continue;
+                }
+                if !global && windows_installer == 1 {
+                    // A Corporate MSI can appear in either hive. Bind the
+                    // matching ARP record to the actual Windows Installer
+                    // family, including its EXE-delivered packages.
+                    let products = crate::migrate::msi_related_products(
+                        crate::migrate::CORPORATE_MSI_UPGRADE,
+                    )?;
+                    if !products.iter().any(|code| code.eq_ignore_ascii_case(&name)) {
                         continue;
                     }
                 }
@@ -3084,7 +3121,7 @@ fn detect_registered_installer(exe_path: &str) -> Result<Option<InstallOrigin>, 
                 // Registry redirection can expose the same product identity in
                 // both enumeration views. Count that product once, but retain
                 // genuinely distinct product keys as conflicting evidence.
-                if !seen.insert((root_name, name.to_ascii_lowercase(), origin)) {
+                if !seen.insert((name.to_ascii_lowercase(), origin)) {
                     continue;
                 }
                 // Preserve duplicate registrations as conflicting evidence.
@@ -3719,6 +3756,28 @@ TeamIdentifier=M9D5379H93\n";
                 r#""D:\portable\tr300\unins000.exe""#,
                 false,
             ),
+            None
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires an installed Corporate package on a disposable runner"]
+    fn installed_corporate_package_recovers_its_registered_channel() {
+        let exe = std::env::var("TR300_TEST_INSTALLED_COMMAND").unwrap();
+        let channel = std::env::var("TR300_TEST_INSTALLED_CHANNEL").unwrap();
+        assert_eq!(
+            detect_registered_installer(&exe)
+                .unwrap()
+                .map(InstallOrigin::json_id),
+            Some(channel.as_str())
+        );
+        let unrelated = tempfile::tempdir().unwrap();
+        let foreign_bin = unrelated.path().join("bin");
+        std::fs::create_dir(&foreign_bin).unwrap();
+        std::fs::write(foreign_bin.join("tr300.exe"), []).unwrap();
+        assert_eq!(
+            detect_registered_installer(foreign_bin.join("tr300.exe").to_str().unwrap()).unwrap(),
             None
         );
     }

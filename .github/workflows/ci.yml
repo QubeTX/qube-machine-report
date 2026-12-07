@@ -1505,6 +1505,9 @@ jobs:
             if ($actualVersion -ne "tr300 $version") {
               throw "installed binary version does not match $version"
             }
+            if ($case.Name -eq 'corporate') {
+              ./scripts/test-windows-registered-channel.ps1 -CommandPath $case.Exe -Channel 'msi-corporate'
+            }
             $process = Start-Process -FilePath $msiexecPath -WorkingDirectory $msiexecDirectory -Wait -PassThru `
               -ArgumentList @('/x', $entries[0].PSChildName, '/qn', '/norestart')
             if ($process.ExitCode -ne 0) {

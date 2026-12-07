@@ -3,6 +3,7 @@
 #requires -Version 7.0
 [CmdletBinding()]
 param(
+    [Parameter(Mandatory)][ValidateSet('x64','arm64')][string]$Architecture,
     [Parameter(Mandatory)][string]$BinaryDirectory,
     [Parameter(Mandatory)][string]$InstallerDirectory,
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version
@@ -10,13 +11,17 @@ param(
 $ErrorActionPreference = 'Stop'
 $binary = (Resolve-Path -LiteralPath $BinaryDirectory).Path
 $artifacts = (Resolve-Path -LiteralPath $InstallerDirectory).Path
-$scratch = [IO.Directory]::CreateTempSubdirectory('tr300-arm64-verify-').FullName
+$scratch = [IO.Directory]::CreateTempSubdirectory('tr300-installer-verify-').FullName
 $expand = Join-Path ([Environment]::SystemDirectory) 'expand.exe'
 $encoding = [Text.Encoding]::Latin1
 $expectedFiles = @{exe0 = 'tr300.exe'; exeReport = 'report.exe'}
 $digests = @{}
 $productCodes = [Collections.Generic.HashSet[guid]]::new()
 $corporateHelpers = [Collections.Generic.HashSet[string]]::new()
+$arm = $Architecture -eq 'arm64'
+$machine = if ($arm) { 0xaa64 } else { 0x8664 }
+$target = if ($arm) { 'aarch64' } else { 'x86_64' }
+$minimumInstaller = if ($arm) { 500 } else { 450 }
 
 function Get-ImageOffset($Headers, [int]$Rva, [int]$Size, [int]$Length) {
     $offset = 0
@@ -46,12 +51,12 @@ function Assert-ActionExport([byte[]]$Image, $Headers, [string]$Action) {
     }
 }
 
-function Assert-ArmImage([byte[]]$Image, [string]$Name, [switch]$Gui, [string]$MsiAction) {
+function Assert-NativeImage([byte[]]$Image, [string]$Name, [switch]$Gui, [string]$MsiAction) {
     if ($Image.Length -lt 64 -or [BitConverter]::ToUInt16($Image,0) -ne 0x5a4d) { throw "Missing PE header in $Name" }
     $pe = [BitConverter]::ToInt32($Image,0x3c)
     if ($pe -lt 64 -or $pe -gt $Image.Length-94 -or [BitConverter]::ToUInt32($Image,$pe) -ne 0x4550 -or
-        [BitConverter]::ToUInt16($Image,$pe+4) -ne 0xaa64 -or [BitConverter]::ToUInt16($Image,$pe+24) -ne 0x20b) {
-        throw "Expected native ARM64 PE32+ in $Name"
+        [BitConverter]::ToUInt16($Image,$pe+4) -ne $machine -or [BitConverter]::ToUInt16($Image,$pe+24) -ne 0x20b) {
+        throw "Expected native $Architecture PE32+ in $Name"
     }
     if ($Gui -and [BitConverter]::ToUInt16($Image,$pe+92) -ne 2) { throw "Expected a GUI setup executable in $Name" }
     $reader = [Reflection.PortableExecutable.PEReader]::new([IO.MemoryStream]::new($Image,$false))
@@ -82,7 +87,7 @@ function Assert-ArmImage([byte[]]$Image, [string]$Name, [switch]$Gui, [string]$M
                     $terminated = $true
                     break
                 }
-                if ($delay -and [BitConverter]::ToUInt32($Image,$row) -ne 1) { throw "Expected RVA-based ARM64 delay imports in $Name" }
+                if ($delay -and [BitConverter]::ToUInt32($Image,$row) -ne 1) { throw "Expected RVA-based delay imports in $Name" }
                 $entry = [Reflection.PortableExecutable.DirectoryEntry]::new($rva,1)
                 $offset = 0
                 if (-not $headers.TryGetDirectoryOffset($entry,[ref]$offset)) { throw "Invalid import name RVA in $Name" }
@@ -102,7 +107,7 @@ function Get-Sha256([byte[]]$Data) {
 
 function Export-EmbeddedMsi([string]$Setup, [string]$Destination) {
     $bytes = [IO.File]::ReadAllBytes($Setup)
-    Assert-ArmImage $bytes $Setup -Gui
+    Assert-NativeImage $bytes $Setup -Gui
     # Latin1 preserves every byte at its original offset. Look only for the
     # setup's versioned binding and a compound-file image with that exact hash.
     $image = $encoding.GetString($bytes)
@@ -192,7 +197,7 @@ function Assert-CorporateFolderAction($Database, [bool]$Corporate) {
         if (!$helper -or $links.Count -ne 1 -or $links[$action] -cne 'CorporateRootHelper' -or $binding['1'] -cne $action) {
             throw "Corporate MSI requires a checked immediate DLL action for $action"
         }
-        Assert-ArmImage $helper 'Corporate folder action' -MsiAction $action
+        Assert-NativeImage $helper 'Corporate folder action' -MsiAction $action
         [void]$corporateHelpers.Add((Get-Sha256 $helper))
         if ($corporateHelpers.Count -ne 1) { throw 'Corporate MSI and EXE contain different folder action DLLs' }
     } elseif ($helper -or $links.Count -or $binding.Count) {
@@ -218,11 +223,11 @@ function Assert-Package([string]$Path, [string]$Edition, [string]$Format, [strin
     try {
         $summary = $db.SummaryInformation(0)
         try {
-            if ($summary.Property(7) -ine 'Arm64;1033' -or $summary.Property(14) -ne 500) { throw "Wrong MSI architecture or installer version: $Path" }
+            if ($summary.Property(7) -ine "$Architecture;1033" -or $summary.Property(14) -ne $minimumInstaller) { throw "Wrong MSI architecture or installer version: $Path" }
         } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($summary) }
         $props = Get-MsiMap $db 'SELECT `Property`,`Value` FROM `Property`'
         $corp = $Edition -eq 'Corporate'
-        Assert-CorporateFolderAction $db $corp
+        if ($arm) { Assert-CorporateFolderAction $db $corp }
         $name = if ($corp) { 'tr300 (Corporate Edition)' } else { 'tr300' }
         $upgrade = if ($corp) { '{93F465CB-7F66-4930-A773-FDA017E8FD64}' } else { '{5CD540A8-AD16-4B0F-8CE4-51FF641DE181}' }
         if ($props['ProductName'] -cne $name -or $props['ProductVersion'] -cne $Version -or $props['UpgradeCode'] -ine $upgrade) { throw "Wrong MSI product identity: $Path" }
@@ -236,7 +241,7 @@ function Assert-Package([string]$Path, [string]$Edition, [string]$Format, [strin
         if ($files.Count -ne 2 -or $files['exe0'] -cne 'tr300.exe' -or $files['exeReport'] -cne 'report.exe') { throw "Unexpected MSI payload: $Path" }
         if ((Get-Sha256 (Read-MsiStream $db 'Binary.MigrationProbe')) -ne $digests['tr300.exe']) { throw "Embedded migration probe differs from the release archive: $Path" }
         Assert-Cabinet (Read-MsiStream $db 'media1.cab') $Work
-        Write-Host "Verified ARM64 $Edition $Format $Version $($props['ProductCode'])"
+        Write-Host "Verified $Architecture $Edition $Format $Version $($props['ProductCode']) including both commands and the embedded migration probe"
     } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($db) }
 }
 
@@ -244,20 +249,34 @@ $installer = $null
 try {
     foreach ($name in $expectedFiles.Values) {
         $bytes = [IO.File]::ReadAllBytes((Join-Path $binary $name))
-        Assert-ArmImage $bytes $name
+        Assert-NativeImage $bytes $name
         $digests[$name] = Get-Sha256 $bytes
     }
     $installer = New-Object -ComObject WindowsInstaller.Installer
     foreach ($edition in 'Global','Corporate') {
-        $base = 'tr300-aarch64-pc-windows-msvc'
+        $base = "tr300-$target-pc-windows-msvc"
         if ($edition -eq 'Corporate') { $base += '-corporate' }
         foreach ($format in 'msi','exe') {
             $work = [IO.Directory]::CreateDirectory((Join-Path $scratch "$edition-$format")).FullName
             if ($format -eq 'msi') {
                 $msi = Join-Path $artifacts "$base.msi"
-            } else {
+            } elseif ($arm) {
                 $msi = Join-Path $work 'embedded.msi'
                 Export-EmbeddedMsi (Join-Path $artifacts "$base-setup.exe") $msi
+            } else {
+                # Inno Setup has a separate GUI bootstrapper. The disposable
+                # x64 install jobs verify the commands it places on disk.
+                $setup = Get-Item -LiteralPath (Join-Path $artifacts "$base-setup.exe")
+                $expectedName = if ($edition -eq 'Corporate') { 'tr300 (Corporate Edition)' } else { 'tr300' }
+                $reader = [Reflection.PortableExecutable.PEReader]::new($setup.OpenRead())
+                try {
+                    if ($reader.PEHeaders.CoffHeader.Machine -ne 'I386' -or
+                        $reader.PEHeaders.PEHeader.Subsystem -ne 'WindowsGui' -or
+                        $setup.VersionInfo.ProductName.TrimEnd(' ') -cne $expectedName -or
+                        $setup.VersionInfo.ProductVersion.TrimEnd(' ') -cne $Version) { throw "Unexpected Inno Setup identity: $setup" }
+                } finally { $reader.Dispose() }
+                Write-Host "Verified $Architecture $edition Inno Setup version $Version"
+                continue
             }
             Assert-Package $msi $edition $format $work
         }
@@ -265,5 +284,5 @@ try {
 } finally {
     if ($installer) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($installer) }
     if ((Split-Path $scratch -Parent) -eq [IO.Path]::GetTempPath().TrimEnd('\','/') -and
-        (Split-Path $scratch -Leaf) -like 'tr300-arm64-verify-*') { Remove-Item -LiteralPath $scratch -Force -Recurse }
+        (Split-Path $scratch -Leaf) -like 'tr300-installer-verify-*') { Remove-Item -LiteralPath $scratch -Force -Recurse }
 }

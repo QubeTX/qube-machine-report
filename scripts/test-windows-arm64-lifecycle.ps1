@@ -13,6 +13,10 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ARCH -ne 'ARM64' -or
     [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'Arm64') {
     throw 'This installation test requires a disposable Windows ARM64 hosted runner'
 }
+# Only the updater queries GitHub's release API. Keep the read-only token
+# out of the environment inherited by Cargo, installers and fixture scripts.
+$updateToken = $env:TR300_VALIDATION_API_TOKEN
+Remove-Item Env:TR300_VALIDATION_API_TOKEN -ErrorAction SilentlyContinue
 $repo = Split-Path $PSScriptRoot -Parent
 $target = 'aarch64-pc-windows-msvc'
 $base = "tr300-$target"
@@ -104,10 +108,24 @@ function Get-Packages([string]$Directory, [string]$Edition, [string]$Format, [st
 }
 
 function Assert-Update([string]$File, [string]$Channel, [bool]$Available) {
-    $result = & $File update --json | ConvertFrom-Json
-    if ($LASTEXITCODE -ne 0 -or $result.install_channel -ne $Channel -or $result.success -ne $true -or
+    $stdout = Join-Path $scratch 'updater.stdout'
+    $stderr = Join-Path $scratch 'updater.stderr'
+    $options = @{}
+    # A positive upgrade can invoke a historical installer that inherits the
+    # caller's environment. Only already-current checks receive the API token.
+    if (!$Available -and $updateToken) { $options.Environment = @{ GH_TOKEN = $updateToken } }
+    $process = Start-Process -FilePath $File -ArgumentList 'update','--json' -Wait -PassThru -WindowStyle Hidden `
+        -RedirectStandardOutput $stdout -RedirectStandardError $stderr @options
+    $lines = @(Get-Content -LiteralPath $stdout)
+    if ($process.ExitCode -ne 0 -or $lines.Count -ne 1) {
+        $details = Get-Content -LiteralPath $stderr -Raw
+        throw "Updater failed for $Channel with exit $($process.ExitCode). Stdout $lines. Stderr $details"
+    }
+    $result = $lines[0] | ConvertFrom-Json
+    $expectedLatest = if ($Mode -eq 'public') { $version } else { $PreviousVersion }
+    if ($result.install_channel -ne $Channel -or $result.success -ne $true -or $result.latest_version -ne $expectedLatest -or
         $result.requires_user_action -ne $false -or $result.update_available -ne $Available) {
-        throw "Unexpected updater result for $Channel ($Available): $($result | ConvertTo-Json -Compress)"
+        throw "Unexpected updater result for $Channel ($Available, latest $expectedLatest): $($lines[0])"
     }
 }
 
@@ -121,7 +139,7 @@ if ($BuildFromSource) {
     $bin = Join-Path $metadata.target_directory 'release'
     Assert-Commands $bin $version
     Build-Packages $bin $AssetDirectory $version
-    & "$PSScriptRoot/verify-windows-arm64-installers.ps1" -BinaryDirectory $bin -InstallerDirectory $AssetDirectory -Version $version
+    & "$PSScriptRoot/verify-windows-installers.ps1" -Architecture arm64 -BinaryDirectory $bin -InstallerDirectory $AssetDirectory -Version $version
 } else {
     $AssetDirectory = (Resolve-Path -LiteralPath $AssetDirectory).Path
     if ($PreviousDirectory) { $PreviousDirectory = (Resolve-Path -LiteralPath $PreviousDirectory).Path }
@@ -181,6 +199,9 @@ foreach ($edition in 'Global','Corporate') {
         if ($Mode -eq 'public') { Assert-Update $exe $channel $true } else { Install-Package $candidate }
         Assert-Commands $bin $version
         $owner = Assert-Owner $edition $format $version
+        if ($BuildFromSource -and $edition -eq 'Corporate') {
+            & "$PSScriptRoot/test-windows-registered-channel.ps1" -CommandPath $exe -Channel $channel
+        }
         if ($Mode) { Assert-Update $exe $channel $false }
         $data = & $exe gpu --json | ConvertFrom-Json
         if ($LASTEXITCODE -ne 0 -or $null -eq $data.gpus) { throw 'Native GPU JSON failed' }
