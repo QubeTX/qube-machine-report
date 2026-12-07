@@ -1,11 +1,12 @@
 use super::{nvidia, Adapter, Depth, TileClock};
 use crate::collectors::command::{run_system_stdout, CommandTimeout};
 use crate::collectors::platform::linux::{
-    hwmon_temp_channel_faulted, parse_lspci_gpu_line, raspberry_pi_gpu_from_compatible,
+    hwmon_temperatures, parse_lspci_gpu_line, raspberry_pi_gpu_from_compatible,
 };
 use crate::CollectMode;
 use std::collections::BTreeMap;
 use std::fs;
+use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 
 fn text(path: impl AsRef<Path>) -> Option<String> {
@@ -37,21 +38,95 @@ fn numbered(path: &Path, prefix: &str) -> Option<u32> {
         .ok()
 }
 
-pub(super) fn collect(depth: Depth) -> Vec<Adapter> {
-    let pci = run_system_stdout("lspci", ["-D"], CommandTimeout::Normal).unwrap_or_default();
+pub(crate) fn collect(depth: Depth) -> (Vec<Adapter>, Option<f64>) {
+    let fast = depth == Depth::Summary(CollectMode::Fast);
+    let timeout = if fast {
+        CommandTimeout::Fast
+    } else {
+        CommandTimeout::Normal
+    };
+    let pci = run_system_stdout("lspci", ["-D"], timeout).unwrap_or_default();
     let compatible = fs::read("/sys/firmware/devicetree/base/compatible").unwrap_or_default();
-    let mut adapters = inventory(Path::new("/sys/class/drm"), &pci, &compatible, depth);
-    if !matches!(depth, Depth::Summary(CollectMode::Fast))
-        && adapters.iter().any(|a| {
+    let mut temperatures = TemperatureSnapshot::default();
+    let mut adapters = inventory(
+        Path::new("/sys/class/drm"),
+        &pci,
+        &compatible,
+        depth,
+        &mut temperatures,
+    );
+    let query_nvidia = !fast
+        && (adapters.iter().any(|a| {
             a.driver.as_deref() == Some("nvidia") || a.name.to_ascii_lowercase().contains("nvidia")
-        })
-    {
+        }) || (depth == Depth::Detailed
+            && headless_nvidia(
+                Path::new("/proc/driver/nvidia"),
+                Path::new("/dev/nvidiactl"),
+            )));
+    if query_nvidia {
         nvidia::enrich(&mut adapters, nvidia::query(depth));
     }
-    adapters
+    let hottest = if depth == Depth::Detailed {
+        None
+    } else {
+        temperatures.legacy_hottest(Path::new("/sys/class/hwmon"), fast)
+    };
+    (adapters, hottest)
 }
 
-fn inventory(drm: &Path, pci: &str, compatible: &[u8], depth: Depth) -> Vec<Adapter> {
+fn headless_nvidia(driver: &Path, control: &Path) -> bool {
+    driver.join("version").is_file()
+        || fs::metadata(control).is_ok_and(|m| m.file_type().is_char_device())
+}
+
+fn suspended(device: &Path) -> bool {
+    matches!(
+        text(device.join("power/runtime_status")).as_deref(),
+        Some("suspended" | "suspending" | "resuming")
+    )
+}
+
+#[derive(Default)]
+pub(crate) struct TemperatureSnapshot {
+    by_monitor: BTreeMap<PathBuf, Vec<(u32, String, f64)>>,
+}
+
+impl TemperatureSnapshot {
+    fn inputs(&mut self, path: &Path) -> &[(u32, String, f64)] {
+        self.by_monitor
+            .entry(fs::canonicalize(path).unwrap_or_else(|_| path.to_owned()))
+            .or_insert_with(|| hwmon_temperatures(path))
+    }
+
+    pub(crate) fn legacy_hottest(&mut self, root: &Path, fast: bool) -> Option<f64> {
+        let mut hottest = None;
+        for path in entries(root) {
+            let name = text(path.join("name"))
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if !matches!(name.as_str(), "amdgpu" | "nouveau" | "nvidia") {
+                continue;
+            }
+            // A class-only hwmon can exist without an exposed DRM card.
+            // device is the hwmon's hardware owner on Linux.
+            if fast && suspended(&path.join("device")) {
+                continue;
+            }
+            for &(_, _, t) in self.inputs(&path) {
+                hottest = Some(hottest.map_or(t, |previous: f64| previous.max(t)));
+            }
+        }
+        hottest
+    }
+}
+
+fn inventory(
+    drm: &Path,
+    pci: &str,
+    compatible: &[u8],
+    depth: Depth,
+    temperatures: &mut TemperatureSnapshot,
+) -> Vec<Adapter> {
     let mut pci_names: BTreeMap<_, _> = pci
         .lines()
         .filter_map(|line| {
@@ -101,13 +176,24 @@ fn inventory(drm: &Path, pci: &str, compatible: &[u8], depth: Depth) -> Vec<Adap
         let mut gpu = Adapter::named(name);
         gpu.driver = driver;
         gpu.pci_address = address;
+        if depth == Depth::Summary(CollectMode::Fast) && suspended(&device) {
+            // Some supported kernels power a device up when a sysfs sensor is read.
+            // Mark every monitor of this known device so a class alias cannot wake it.
+            for hwmon in entries(&device.join("hwmon")) {
+                if let Ok(key) = fs::canonicalize(hwmon) {
+                    temperatures.by_monitor.insert(key, Vec::new());
+                }
+            }
+            adapters.push(gpu);
+            continue;
+        }
         gpu.utilization_percent = unsigned(&device, "gpu_busy_percent")
             .filter(|v| *v <= 100)
             .map(|v| v as f64);
         if gpu.utilization_percent.is_some() {
             gpu.utilization_source = Some("GPU busy".into());
         }
-        collect_sensors(&mut gpu, &device, depth);
+        collect_sensors(&mut gpu, &device, depth, temperatures);
         if depth == Depth::Detailed {
             collect_memory_and_clocks(&mut gpu, &device, &node);
         }
@@ -128,7 +214,12 @@ fn inventory(drm: &Path, pci: &str, compatible: &[u8], depth: Depth) -> Vec<Adap
     adapters
 }
 
-fn collect_sensors(gpu: &mut Adapter, device: &Path, depth: Depth) {
+fn collect_sensors(
+    gpu: &mut Adapter,
+    device: &Path,
+    depth: Depth,
+    temperatures: &mut TemperatureSnapshot,
+) {
     for hwmon in entries(&device.join("hwmon")) {
         let monitor = text(hwmon.join("name")).unwrap_or_default();
         if !matches!(
@@ -137,22 +228,7 @@ fn collect_sensors(gpu: &mut Adapter, device: &Path, depth: Depth) {
         ) {
             continue;
         }
-        for channel in 1..=3 {
-            if hwmon_temp_channel_faulted(&hwmon, channel) {
-                continue;
-            }
-            let Some(milli) = text(hwmon.join(format!("temp{channel}_input")))
-                .and_then(|s| s.parse::<i64>().ok())
-            else {
-                continue;
-            };
-            let t = milli as f64 / 1000.0;
-            if !(-20.0..150.0).contains(&t) {
-                continue;
-            }
-            let label = text(hwmon.join(format!("temp{channel}_label")))
-                .unwrap_or_default()
-                .to_ascii_lowercase();
+        for &(channel, ref label, t) in temperatures.inputs(&hwmon) {
             match (channel, label.as_str()) {
                 (_, "junction" | "hotspot") => gpu.junction_temperature_c = Some(t),
                 (1, "" | "edge" | "gpu") | (_, "edge") => gpu.temperature_c = Some(t),
@@ -222,11 +298,13 @@ mod tests {
         }
         fs::write(device.join("gpu_busy_percent"), "0").unwrap();
         fs::write(hwmon.join("power1_average"), "14500000").unwrap();
+        let mut temperatures = TemperatureSnapshot::default();
         let readings = inventory(
             root,
             "0000:01:00.0 VGA compatible controller: AMD Radeon",
             &[],
             Depth::Detailed,
+            &mut temperatures,
         );
         assert_eq!(readings.len(), 1);
         assert_eq!(readings[0].name, "AMD Radeon");
@@ -235,6 +313,28 @@ mod tests {
         assert_eq!(readings[0].utilization_percent, Some(0.0));
         assert_eq!(readings[0].power_w, Some(14.5));
         assert_eq!(readings[0].power_scope.as_deref(), Some("SoC"));
+        // The class link is the same monitor; do not read a later temperature.
+        let class = root.join("hwmon");
+        fs::create_dir(&class).unwrap();
+        symlink(&hwmon, class.join("hwmon1")).unwrap();
+        fs::write(hwmon.join("temp2_input"), "91000").unwrap();
+        assert_eq!(temperatures.legacy_hottest(&class, false), Some(68.0));
+        let other = class.join("hwmon2");
+        fs::create_dir(&other).unwrap();
+        fs::write(other.join("name"), "nouveau").unwrap();
+        fs::write(other.join("temp19_input"), "72000").unwrap();
+        assert_eq!(temperatures.legacy_hottest(&class, false), Some(72.0));
+
+        fs::create_dir(device.join("power")).unwrap();
+        fs::write(device.join("power/runtime_status"), "suspended").unwrap();
+        let mut fast = TemperatureSnapshot::default();
+        let gpus = inventory(root, "", &[], Depth::Summary(CollectMode::Fast), &mut fast);
+        assert_eq!(gpus.len(), 1);
+        assert_eq!(gpus[0].utilization_percent, None);
+        assert_eq!(gpus[0].temperature_c, None);
+        assert_eq!(fast.legacy_hottest(&class, true), Some(72.0));
+        symlink(&device, other.join("device")).unwrap();
+        assert_eq!(fast.legacy_hottest(&class, true), None);
     }
     #[test]
     fn platform_devices_and_faulted_sensors_keep_their_identity() {
@@ -247,7 +347,14 @@ mod tests {
             symlink(&device, root.join(node).join("device")).unwrap();
             symlink(format!("/drivers/{driver}"), device.join("driver")).unwrap();
         }
-        let readings = inventory(root, "", b"brcm,bcm2712", Depth::Summary(CollectMode::Fast));
+        let mut temperatures = TemperatureSnapshot::default();
+        let readings = inventory(
+            root,
+            "",
+            b"brcm,bcm2712",
+            Depth::Summary(CollectMode::Fast),
+            &mut temperatures,
+        );
         assert_eq!(readings.len(), 1);
         assert_eq!(readings[0].driver.as_deref(), Some("v3d"));
         assert_eq!(readings[0].utilization_percent, None);
@@ -258,7 +365,17 @@ mod tests {
         fs::write(hwmon.join("temp1_input"), "84000").unwrap();
         fs::write(hwmon.join("temp1_fault"), "1").unwrap();
         let mut adapter = Adapter::default();
-        collect_sensors(&mut adapter, &device, Depth::Detailed);
+        collect_sensors(&mut adapter, &device, Depth::Detailed, &mut temperatures);
         assert_eq!(adapter.temperature_c, None);
+    }
+
+    #[test]
+    fn headless_driver_evidence_does_not_require_pciutils_or_drm() {
+        let tmp = tempfile::tempdir().unwrap();
+        let control = tmp.path().join("nvidiactl");
+        fs::write(&control, "").unwrap();
+        assert!(!headless_nvidia(tmp.path(), &control));
+        fs::write(tmp.path().join("version"), "NVRM version: NVIDIA").unwrap();
+        assert!(headless_nvidia(tmp.path(), &control));
     }
 }

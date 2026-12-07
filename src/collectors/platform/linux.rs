@@ -10,7 +10,8 @@ use std::path::Path;
 /// Linux is already fast (reads /proc, env vars) — minimal skips in fast mode.
 pub fn collect(mode: CollectMode) -> PlatformInfo {
     let hardware_details = get_hardware_details(mode, crate::is_elevated());
-    let gpu_readings = crate::gpu::collect(crate::gpu::Depth::Summary(mode));
+    let (gpu_readings, gpu_temp_celsius) =
+        crate::gpu::linux::collect(crate::gpu::Depth::Summary(mode));
 
     PlatformInfo {
         os_build: None,
@@ -38,7 +39,7 @@ pub fn collect(mode: CollectMode) -> PlatformInfo {
         }, // xrandr subprocess
         battery: get_battery(), // Fast: reads /sys
         cpu_temp_celsius: get_cpu_temp_celsius(),
-        gpu_temp_celsius: get_gpu_temp_celsius(),
+        gpu_temp_celsius,
         zfs_health: if mode == CollectMode::Fast {
             None
         } else {
@@ -560,10 +561,26 @@ fn get_cpu_temp_celsius() -> Option<f64> {
 /// priority 0 for an explicitly labeled package/die sensor, 1 for any other
 /// available input. Within a priority, the hottest plausible healthy sensor
 /// wins so directory/channel enumeration order cannot affect the result.
-fn hwmon_temp_in_dir(dir: &Path, cpu_labels: bool) -> Option<(u8, f64)> {
+fn cpu_temp_in_dir(dir: &Path) -> Option<(u8, f64)> {
     let mut best: Option<(u8, f64)> = None;
+    for (_, label, celsius) in hwmon_temperatures(dir) {
+        let package_hit =
+            label.contains("package") || matches!(label.as_str(), "tdie" | "tctl" | "cpu");
+        let candidate = (u8::from(!package_hit), celsius);
+        if best.is_none_or(|current| {
+            candidate.0 < current.0 || (candidate.0 == current.0 && candidate.1 > current.1)
+        }) {
+            best = Some(candidate);
+        }
+    }
+    best
+}
+
+/// Return one sample of every valid temperature channel, in channel order.
+pub(crate) fn hwmon_temperatures(dir: &Path) -> Vec<(u32, String, f64)> {
     let mut channels: Vec<u32> = fs::read_dir(dir)
-        .ok()?
+        .into_iter()
+        .flatten()
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
@@ -577,6 +594,7 @@ fn hwmon_temp_in_dir(dir: &Path, cpu_labels: bool) -> Option<(u8, f64)> {
         .collect();
     channels.sort_unstable();
     channels.dedup();
+    let mut readings = Vec::new();
     for n in channels {
         if hwmon_temp_channel_faulted(dir, n) {
             continue;
@@ -592,21 +610,14 @@ fn hwmon_temp_in_dir(dir: &Path, cpu_labels: bool) -> Option<(u8, f64)> {
             .unwrap_or_default()
             .trim()
             .to_ascii_lowercase();
-        let package_hit = cpu_labels
-            && (label.contains("package") || matches!(label.as_str(), "tdie" | "tctl" | "cpu"));
-        let candidate = (u8::from(!package_hit), celsius);
-        if best.is_none_or(|current| {
-            candidate.0 < current.0 || (candidate.0 == current.0 && candidate.1 > current.1)
-        }) {
-            best = Some(candidate);
-        }
+        readings.push((n, label, celsius));
     }
-    best
+    readings
 }
 
 /// A present fault attribute must explicitly say zero. Malformed or
 /// unreadable fault state is treated conservatively as a bad channel.
-pub(crate) fn hwmon_temp_channel_faulted(dir: &Path, n: u32) -> bool {
+fn hwmon_temp_channel_faulted(dir: &Path, n: u32) -> bool {
     match fs::read_to_string(dir.join(format!("temp{n}_fault"))) {
         Ok(value) => value.trim().parse::<i64>() != Ok(0),
         Err(error) => error.kind() != std::io::ErrorKind::NotFound,
@@ -630,7 +641,7 @@ fn hwmon_cpu_temp_in(hwmon_root: &Path) -> Option<f64> {
         if !CPU_HWMON_NAMES.contains(&name.as_str()) {
             continue;
         }
-        if let Some(candidate) = hwmon_temp_in_dir(&entry.path(), true) {
+        if let Some(candidate) = cpu_temp_in_dir(&entry.path()) {
             if best.is_none_or(|current| {
                 candidate.0 < current.0 || (candidate.0 == current.0 && candidate.1 > current.1)
             }) {
@@ -673,29 +684,9 @@ fn thermal_zone_cpu_temp_in(thermal_root: &Path) -> Option<f64> {
     best
 }
 
-const GPU_HWMON_NAMES: [&str; 3] = ["amdgpu", "nouveau", "nvidia"];
-
-fn get_gpu_temp_celsius() -> Option<f64> {
-    get_gpu_temp_celsius_in_hwmons(Path::new("/sys/class/hwmon"))
-}
-
+#[cfg(test)]
 fn get_gpu_temp_celsius_in_hwmons(hwmon_root: &Path) -> Option<f64> {
-    let mut best: Option<f64> = None;
-    for entry in fs::read_dir(hwmon_root).ok()?.flatten() {
-        let name = fs::read_to_string(entry.path().join("name"))
-            .unwrap_or_default()
-            .trim()
-            .to_ascii_lowercase();
-        if !GPU_HWMON_NAMES.contains(&name.as_str()) {
-            continue;
-        }
-        if let Some((_, t)) = hwmon_temp_in_dir(&entry.path(), false) {
-            if best.is_none_or(|current| t > current) {
-                best = Some(t);
-            }
-        }
-    }
-    best
+    crate::gpu::linux::TemperatureSnapshot::default().legacy_hottest(hwmon_root, false)
 }
 
 /// Get system locale

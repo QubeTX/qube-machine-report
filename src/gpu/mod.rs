@@ -6,7 +6,7 @@ use serde::Serialize;
 use std::io::Write;
 
 #[cfg(target_os = "linux")]
-mod linux;
+pub(crate) mod linux;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
 #[cfg(any(windows, target_os = "linux"))]
@@ -80,7 +80,7 @@ pub(crate) fn collect(depth: Depth) -> Vec<Adapter> {
     #[cfg(windows)]
     return windows::collect(depth);
     #[cfg(target_os = "linux")]
-    return linux::collect(depth);
+    return linux::collect(depth).0;
     #[cfg(target_os = "macos")]
     return macos::collect(depth);
     #[allow(unreachable_code)]
