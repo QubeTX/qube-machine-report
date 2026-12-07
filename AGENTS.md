@@ -12,9 +12,9 @@ Companion docs:
 - [`docs/agents/handoff/2026-07-14-002-v4-release-and-personal-fleet-continuation.md`](./docs/agents/handoff/2026-07-14-002-v4-release-and-personal-fleet-continuation.md) — historical v4 release ledger, enforced Mac freeze, and personal-fleet continuation.
 - [`docs/agents/handoff/2026-07-14-001-macos-hardening-alienware-continuation.md`](./docs/agents/handoff/2026-07-14-001-macos-hardening-alienware-continuation.md) — historical Mac/shared implementation checkpoint.
 
-Last verified against source: 2026-12-01
+Last verified against source: 2026-12-07
 
-TR-300 **5.3.0** is the current public GitHub release. Crates.io has **5.4.0**. Its GitHub draft remains private after verification found an x64 installer dependency. The public distribution contains 34 verified assets. [5.3.0 publication record](docs/agents/handoff/2026-12-01-v5.3.0-settings-arrow-keys.md) The immutable tag points to `3f2799c0fb71b0f4fe30594356fc2c368f2e0665`.
+TR-300 **5.4.1** is the current public GitHub release and unyanked crate. Its 44 verified assets include native x64 and ARM64 Windows downloads. [5.4.1 publication record](docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md) The immutable tag points to `8493402e860c44a9e57c115d98d76c12adf36549`.
 
 The historical security release was **v4.4.4**,
 immutable source/tag `9f5110a3e8665f5fa2eb2e1744778c8025dc241f`. Public release
@@ -106,7 +106,7 @@ operating guidance: https://github.com/RealEmmettS/shaughv-tasks/tree/main/skill
 - Cargo package name: `tr300`
 - Library import path: `tr300`
 - Current crates.io / complete GitHub distribution / working manifest:
-  `5.4.0` / `5.3.0` / `5.4.1`. See the [5.3.0 publication record](docs/agents/handoff/2026-12-01-v5.3.0-settings-arrow-keys.md). Historical v4.4.0 qualification: CI `36084969867` and crates `36084969841` attempt 2,
+  `5.4.1` / `5.4.1` / `5.4.2`. See the [5.4.1 publication record](docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md). Historical v4.4.0 qualification: CI `36084969867` and crates `36084969841` attempt 2,
   Release `36085847270`, Windows `36086249950`, private validation
   `36086484931` attempt 2, and Mac publication `36086249996` passed.
 - Prior v4.3.12 distribution ledger: working manifest was `4.3.12` (battery hardening, Windows
@@ -313,9 +313,9 @@ keys remain available. The exact v4 boundary includes `Action`, `Cli`,
   ci.yml                      # cross-platform Rust/speed/audit/dist/bootstrap/workflow gates
   crates-publish.yml          # automatic exact-main push/CI-gated trusted-OIDC crates.io publication
   release.yml                 # cargo-dist builds + fresh private-draft publisher
-  windows-installers.yml      # adds six Windows assets to the private draft
+  windows-installers.yml      # adds eight x64/ARM64 installers and their checksums
   windows-installer-validation.yml # exact-byte pre-public matrix + public updater smoke
-  macos-installer.yml         # native Apple gates and sole 34-asset final publisher
+  macos-installer.yml         # native Apple gates and sole 44-asset final publisher
 
 docs/
   agents/handoff/              # tracked cross-machine continuation records
@@ -747,8 +747,9 @@ Platform implementations:
   `pmset` fallback requires an `-InternalBattery-N` record. No thermal
   collection (SMC requires unsafe IOKit or sudo).
 - `windows.rs`: Win32 APIs and registry first, WMI/PowerShell fallbacks in full
-  mode only. Thermal: NVIDIA GPU temperature via mode-bounded `nvidia-smi` when
-  an NVIDIA adapter was detected (both modes). CPU temperature is always
+  mode only. Per-adapter GPU readings can use the driver's D3DKMT temperature.
+  The legacy aggregate GPU temperature comes from the hottest valid NVIDIA
+  reading returned by a mode-bounded `nvidia-smi` query. CPU temperature is always
   `None`/JSON `null`; do not revive ACPI thermal-zone output without a reliable
   CPU-identity contract and a new architecture decision.
 
@@ -1058,9 +1059,10 @@ checkout-free.
 - `ci = "github"`
 - `allow-dirty = ["ci", "msi"]` so cargo-dist accepts the checked-in release
   workflow alias-copy/latest-link steps and customized WiX MSI source
-- `installers = ["shell", "powershell", "msi"]`
+- `installers = ["shell", "powershell"]`. The Windows packaging workflow builds the native installers.
 - targets:
   - `aarch64-apple-darwin`
+  - `aarch64-pc-windows-msvc`
   - `aarch64-unknown-linux-gnu`
   - `x86_64-apple-darwin`
   - `x86_64-unknown-linux-gnu`
@@ -1106,16 +1108,15 @@ cargo-dist publishes via `release.yml`:
 - legacy wrapper aliases `tr-300-installer.sh` and
   `tr-300-installer.ps1` for v3.14.2 updater compatibility after the crate name
   was canonicalized to `tr300`;
-- Global MSI installer for Windows (`tr300-x86_64-pc-windows-msvc.msi`)
+- seven platform archives containing both commands, including x64 and ARM64 Windows ZIPs.
 
-`windows-installers.yml` (v3.15.0+) adds three Windows installers plus sidecars
-to the private 24-asset draft, producing an exact 30-asset candidate:
-- Corporate MSI (`tr300-x86_64-pc-windows-msvc-corporate.msi`) — perUser scope, no admin, installs to `%LocalAppData%\Programs\tr300\bin\` (built from `wix-corporate/corporate.wxs`)
-- Global EXE installer (`tr300-x86_64-pc-windows-msvc-setup.exe`) — Inno Setup, perMachine, same install path as Global MSI (built from `inno/global.iss`)
-- Corporate EXE installer (`tr300-x86_64-pc-windows-msvc-corporate-setup.exe`) — Inno Setup, perUser, same install path as Corporate MSI (built from `inno/corporate.iss`)
+`windows-installers.yml` uses each architecture's verified ZIP to build Global
+and Corporate MSI and EXE installers. The x64 EXEs use Inno Setup. Each native
+ARM64 setup EXE embeds the MSI for its edition. The fresh publisher adds eight
+installers and eight checksum files to the 24-asset draft.
 
 `windows-installer-validation.yml` first freezes and byte-validates that exact
-30-asset private draft, runs fresh installs plus authenticated direct prior-to-
+40-asset private draft, runs fresh installs plus authenticated direct prior-to-
 candidate transitions/rollback/uninstall without letting `/releases/latest`
 see the candidate, and emits an immutable acceptance proof. The real updater-
 to-candidate matrix remains post-public. `macos-installer.yml` then builds the
@@ -1125,16 +1126,15 @@ compatibility DMG from exact Release-run artifacts, validates trust,
   checksum-bound public-v4.2.2-managed refresh plus receipt-aware
   managed-to-PKG preparation, and PKG-to-managed takeover on
   native Intel and Apple Silicon, and its sole fresh finalizer publishes only after matching the proof,
-the exact 34-asset inventory, and every asset byte. It adds:
+the exact 44-asset inventory, and every asset byte. It adds:
 - `tr300-universal-apple-darwin.pkg`
 - `tr300-universal-apple-darwin.pkg.sha256`
 - `tr300-universal-apple-darwin.dmg`
 - `tr300-universal-apple-darwin.dmg.sha256`
 
-Total Windows native installer surface area per release remains four packages.
+Windows users can choose from four installer formats and scopes on each architecture.
 The public updater and published Linux/macOS smokes run only after the macOS
-finalizer makes the exact 34-asset release public; a failed supplement remains
-a private draft.
+finalizer publishes the 44-asset release. A failed supplement leaves the draft private.
 
 ### crates.io publishing (`.github/workflows/crates-publish.yml`)
 
@@ -1311,12 +1311,12 @@ policy above; native acceptance is never waived for an actual release.
 8. Wait for `.github/workflows/release.yml` to create the private exact 24-asset
    draft after both fresh Apple archive jobs report Developer ID signing and
    Apple `Accepted`.
-9. Wait for `windows-installers.yml` to assemble the private 30-asset draft,
+9. Wait for `windows-installers.yml` to assemble the private 40-asset draft,
    then require the private `windows-installer-validation.yml` exact-byte
    transition matrix and proof to pass.
 10. Wait for `macos-installer.yml`; require native Intel/Apple Silicon PKG/DMG
     gates and exact validation-proof custody. Its fresh finalizer alone may add
-    four assets and publish the verified 34-asset release.
+    four assets and publish the verified 44-asset release.
 11. Require the public Windows updater smoke and published Linux/macOS smokes.
     Only after the deployed release is verified, update/test/push the TR-300
      homepage when a source change is needed, and record exact run IDs/evidence

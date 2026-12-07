@@ -11,6 +11,13 @@ file is the user-facing summary.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.4.2] - 2026-12-07
+
+### Fixed
+
+- Windows installations managed by PowerShell now keep track of their install folder when updating. On a Windows on Arm PC, this lets the updater replace an emulated copy with the native commands.
+- Update the JSON reader to handle malformed input more safely.
+
 ## [5.4.1] - 2026-12-07
 
 ### Fixed

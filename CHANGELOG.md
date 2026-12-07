@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.4.2] - 2026-12-07
+
+### Fixed
+
+- Bind the Windows PowerShell installation to its receipt before staging either running command for replacement. Managed updates preserve the existing prefix, including when an emulated x64 installation selects native ARM64.
+- Update `serde_json` to 1.0.157 to address RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
+
 ## [5.4.1] - 2026-12-07
 
 ### Fixed

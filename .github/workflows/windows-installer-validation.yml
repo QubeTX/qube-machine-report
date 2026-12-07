@@ -790,10 +790,21 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force assets | Out-Null
+          $record = gh release view $env:TAG --repo $env:REPOSITORY --json assets,tagName,isDraft,isPrerelease | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $record.tagName -cne $env:TAG -or $record.isDraft -ne $false -or $record.isPrerelease -ne $false) {
+            throw 'Prior release identity is invalid'
+          }
+          $published = @($record.assets | Where-Object name -CEQ $env:ASSET)
+          if ($published.Count -ne 1 -or $published[0].size -le 0 -or $published[0].digest -cnotmatch '^sha256:[0-9a-f]{64}$') {
+            throw "Missing published digest for $env:TAG/$env:ASSET"
+          }
           gh release download $env:TAG --repo $env:REPOSITORY `
             --dir assets --pattern $env:ASSET --clobber
-          if (-not (Test-Path (Join-Path assets $env:ASSET))) {
-            throw "missing downloaded asset $env:ASSET"
+          if ($LASTEXITCODE -ne 0) { throw "Download failed for $env:TAG/$env:ASSET" }
+          $file = Get-Item -LiteralPath (Join-Path assets $env:ASSET)
+          $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($file.Length -ne $published[0].size -or "sha256:$hash" -cne $published[0].digest) {
+            throw "Prior release asset digest or size mismatch for $env:TAG/$env:ASSET"
           }
 
       - name: Verify prior release checksum when published
@@ -1057,6 +1068,22 @@ jobs:
             return $false
           }
 
+          function Get-ManagedHashes([string]$version) {
+            $bin = Split-Path -Parent $env:EXE
+            $config = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { $env:LOCALAPPDATA }
+            $receiptPath = Join-Path $config 'tr300/tr300-receipt.json'
+            $receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
+            if ($receipt.version -cne $version -or $receipt.provider.source -cne 'cargo-dist' -or
+                $receipt.source.app_name -cne 'tr300' -or $receipt.source.owner -cne 'QubeTX' -or
+                $receipt.binaries -cnotcontains 'tr300.exe' -or $receipt.binaries -cnotcontains 'report.exe' -or
+                (Join-Path ([IO.Path]::GetFullPath($receipt.install_prefix)) 'bin') -ne $bin) {
+              throw 'PowerShell installer receipt is not bound to the expected owner, commands, prefix and version'
+            }
+            foreach ($path in $env:EXE,(Join-Path $bin 'report.exe'),$receiptPath) {
+              (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+            }
+          }
+
           $reported = (& $env:EXE --version).Trim()
           if ($reported -ne "tr300 $env:INSTALLED_VERSION") { throw "unexpected prior version: $reported" }
           (& $env:EXE --fast --json | ConvertFrom-Json) | Out-Null
@@ -1134,6 +1161,9 @@ jobs:
               }
             }
           } else {
+          if ($env:KIND -eq 'powershell') {
+            $managedBefore = @(Get-ManagedHashes $env:INSTALLED_VERSION)
+          }
           $updateRun = Invoke-Updater 'prior'
           $exit = $updateRun.ExitCode
           $lines = $updateRun.Lines
@@ -1193,6 +1223,22 @@ jobs:
               }
               if ($update.recovery_url -ne 'https://github.com/QubeTX/qube-machine-report/releases/latest') {
                 throw "legacy updater did not return the versionless recovery page"
+              }
+              if ($env:KIND -eq 'powershell') {
+                $wrapper = "https://github.com/QubeTX/qube-machine-report/releases/download/v$env:EXPECTED_VERSION/tr300-installer.ps1"
+                $attempts = @($update.attempts)
+                if ($env:INSTALLED_VERSION -cnotin @('5.3.0','5.4.1') -or
+                    $update.action -cne 'update' -or $update.install_origin -cne 'cargo-or-installer' -or
+                    $update.current_version -cne $env:INSTALLED_VERSION -or $update.exact_installer_url -cne $wrapper -or
+                    $attempts.Count -ne 1 -or $attempts[0].strategy -cne 'installer_powershell' -or
+                    $attempts[0].result -cne 'skipped' -or
+                    $attempts[0].message -cne 'matching cargo-dist receipt is unavailable; the renamed old executable was restored') {
+                  throw 'Unrecognized managed updater failure; exact-channel recovery is restricted to the historical receipt defect'
+                }
+                $restored = @(Get-ManagedHashes $env:INSTALLED_VERSION)
+                if (($managedBefore -join ',') -cne ($restored -join ',')) {
+                  throw 'Managed updater changed the old command pair or receipt before recovery'
+                }
               }
               $retained = (& $env:EXE --version).Trim()
               if ($retained -ne "tr300 $env:INSTALLED_VERSION") {
@@ -1299,6 +1345,7 @@ jobs:
           $corporate = "$env:LOCALAPPDATA\Programs\tr300\bin\tr300.exe"
           $cargo = "$HOME\.cargo\bin\tr300.exe"
           $copies = @($global, $corporate, $cargo) | Where-Object { Test-Path $_ }
+          if ($env:KIND -eq 'powershell') { $null = Get-ManagedHashes $env:EXPECTED_VERSION }
           if ($env:KIND -ne 'portable' -and $copies.Count -ne 1) {
             throw "expected one active installed copy, found $($copies.Count): $copies"
           }
@@ -1351,7 +1398,7 @@ jobs:
           }
 
       - name: Match both installed x64 commands to the frozen release ZIP
-        if: startsWith(matrix.kind, 'msi-') || startsWith(matrix.kind, 'exe-')
+        if: startsWith(matrix.kind, 'msi-') || startsWith(matrix.kind, 'exe-') || matrix.kind == 'powershell'
         env:
           EXE: ${{ steps.install.outputs.exe }}
           KIND: ${{ matrix.kind }}
@@ -1765,23 +1812,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PREVIOUS_TAG: ${{ needs.resolve.outputs.previous_tag }}
         run: |
-          $baseline = gh release view $env:PREVIOUS_TAG --repo $env:GITHUB_REPOSITORY --json assets,tagName,isDraft,isPrerelease | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or $baseline.tagName -ne $env:PREVIOUS_TAG -or $baseline.isDraft -or $baseline.isPrerelease) { throw 'Invalid public baseline' }
-          $names = @('tr300-installer.ps1','tr300-dist-installer.ps1','tr300-x86_64-pc-windows-msvc.zip','tr300-x86_64-pc-windows-msvc.msi','tr300-x86_64-pc-windows-msvc-corporate.msi')
-          # The first ARM64 release only has an x64 public predecessor. Every
-          # newer baseline must provide the complete native installer family.
-          if ([version]$env:PREVIOUS_TAG.Substring(1) -ge [version]'5.4.0') {
-            $names += @('tr300-aarch64-pc-windows-msvc.zip','tr300-aarch64-pc-windows-msvc.msi','tr300-aarch64-pc-windows-msvc-corporate.msi','tr300-aarch64-pc-windows-msvc-setup.exe','tr300-aarch64-pc-windows-msvc-corporate-setup.exe')
-          }
-          $null = New-Item -ItemType Directory prior
-          foreach ($name in $names) {
-            $records = @($baseline.assets | Where-Object name -CEQ $name)
-            if ($records.Count -ne 1 -or $records[0].size -le 0 -or $records[0].digest -cnotmatch '^sha256:[0-9a-f]{64}$') { throw "Invalid baseline asset $name" }
-            gh release download $env:PREVIOUS_TAG --repo $env:GITHUB_REPOSITORY --dir prior --pattern $name
-            if ($LASTEXITCODE -ne 0) { throw "Missing baseline asset $name" }
-            $item = Get-Item -LiteralPath (Join-Path prior $name)
-            if ($records[0].size -ne $item.Length -or $records[0].digest -ne "sha256:$((Get-FileHash -LiteralPath $item.FullName).Hash)") { throw "Public baseline bytes changed: $name" }
-          }
+          ./scripts/freeze-windows-upgrade-baseline.ps1 -Tag $env:PREVIOUS_TAG -Directory prior
+          ./scripts/freeze-windows-upgrade-baseline.ps1 -Tag v5.3.0 -Directory legacy
 
       - name: Exercise native installers, upgrades and repair
         env:
@@ -1789,7 +1821,7 @@ jobs:
           PREVIOUS_VERSION: ${{ needs.resolve.outputs.previous_version }}
           TR300_VALIDATION_API_TOKEN: ${{ github.token }}
         shell: pwsh
-        run: ./scripts/test-windows-arm64-lifecycle.ps1 -AssetDirectory candidate -Mode $env:VALIDATION_MODE -PreviousDirectory prior -PreviousVersion $env:PREVIOUS_VERSION
+        run: ./scripts/test-windows-arm64-lifecycle.ps1 -AssetDirectory candidate -Mode $env:VALIDATION_MODE -PreviousDirectory prior -PreviousVersion $env:PREVIOUS_VERSION -LegacyDirectory legacy
 
   attest-private-validation:
     name: Attest exact private-draft Windows acceptance

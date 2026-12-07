@@ -474,6 +474,12 @@ PowerShell executable from the current directory or `PATH`.
 Managed Windows installers also verify the downloaded archive before extraction
 and restrict installer module loading to the trusted PowerShell installation.
 
+If a PowerShell-managed 5.3.0 or 5.4.1 installation reports that it restored
+the old executable because the receipt was unavailable, run the official
+PowerShell installer linked in the update output. If you originally chose a
+custom managed folder, set `TR300_INSTALL_DIR` to that same prefix first.
+The installer selects native commands on Windows on Arm. Afterward, use `tr300 --version` and `report --version` to verify the update.
+
 **Fresh install and update are different operations.** A CLI update is
 latest-only and preserves its proven channel. A fresh installer expresses a new
 choice, including a same-version or downgrade reinstall, only within a platform

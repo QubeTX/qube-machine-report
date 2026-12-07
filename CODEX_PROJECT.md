@@ -59,7 +59,7 @@ Alienware Windows evidence is captured;
 AMD64 Linux laptop and Raspberry Pi 4 checks remain separate and open.
 
 Start the next session with
-[the v5.3.0 publication handoff](./docs/agents/handoff/2026-12-01-v5.3.0-settings-arrow-keys.md),
+[the v5.4.1 publication handoff](./docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md),
 then `AGENTS.md`, `CLAUDE.md`, `MASTER_PLAN.md`, and `TESTING.md`.
 
 Published v4.4.4 fixes the managed PowerShell native-version check and adds
@@ -72,7 +72,7 @@ v4.4.2 draft `441328198`. None is reused or made public by this record.
 ## Current Status
 
 - Cargo package / canonical binary / library import: `tr300`; packaged full alias: `report`.
-- TR-300 **5.3.0** is the current public GitHub release. Crates.io has **5.4.0**. Its GitHub draft remains private after verification found an x64 installer dependency. The public distribution contains 34 verified assets. [5.3.0 publication record](docs/agents/handoff/2026-12-01-v5.3.0-settings-arrow-keys.md)
+- TR-300 **5.4.1** is the current public GitHub release and unyanked crate. Its 44 verified assets include native x64 and ARM64 Windows downloads. [5.4.1 publication record](docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md)
 - Historical security release: **4.4.4**, immutable
   source/tag `9f5110a3e8665f5fa2eb2e1744778c8025dc241f`. Release `441625880`
   published at `2026-11-11T12:29:18Z` with exactly 34 audited nonempty assets.
@@ -207,11 +207,10 @@ v4.4.2 draft `441328198`. None is reused or made public by this record.
   alternating fast runs per version produced 257.3 ms and 260.4 ms medians; the
   apparent +1.2% is background-level and supports no fast-mode performance
   claim.
-- The release-security candidate keeps every stable release private at 24 base
-  assets, extends it to 30 Windows assets, proves those exact bytes through
-  private fresh-install plus authenticated direct prior-to-candidate transition
-  checks while public `latest` stays unchanged, and lets only the fresh macOS
-  finalizer expose the exact 34-asset result. The real updater-to-candidate
+- The v4.3.12 release started with a private 24-asset draft. Windows installers
+  brought it to 30 assets. Private fresh-install and prior-to-candidate checks
+  qualified those bytes. The macOS workflow published the 34-asset release.
+  The real updater-to-candidate
   matrix runs post-public; crates publication automatically follows successful
   exact-main CI through protected OIDC.
 - Native Apple runners disproved automatic managed-to-PKG takeover: a failing
@@ -381,8 +380,9 @@ qualification can authorize new crate/tag/native publication. Docs, skills,
 and infrastructure do not automatically bump the version; the numbered
 sequence below applies when new published package or artifact bytes are needed.
 
-1. Preserve `5.3.0` as the last complete GitHub distribution, keep
-   v5.2.0 as its preceding complete baseline, and preserve failed
+1. Preserve `5.4.1` as the current complete GitHub distribution, keep
+   v5.3.0 as its preceding complete baseline, retain the private v5.4.0 draft,
+   and preserve failed
    v4.4.1/v4.4.2/v4.4.3 tags plus their historical private drafts. Preserve
    `v4.3.0` through `v4.3.11` as immutable failed GitHub-distribution tags. The
    first five produced no draft; v4.3.5 through v4.3.8 produced exact private
@@ -406,14 +406,13 @@ sequence below applies when new published package or artifact bytes are needed.
    CI/crates proof and native Apple Bash-3.2 staging preflight. Existing
    immutable `v*` tags, including v4.4.4, v4.4.0, and v4.3.12, must not move.
 6. Require `release.yml` to create the private 24-asset draft, Windows Installers
-   to produce 30, and private Windows Installer Validation to attest those exact
+   to produce 40, and private Windows Installer Validation to attest those exact
    bytes and pass every channel/transition gate.
 7. Require both native Apple jobs and exact proof custody before the macOS
-   finalizer adds four assets and solely publishes 34. Then require public
+   finalizer adds four assets and solely publishes 44. Then require public
    Windows updater and published Linux/macOS smokes plus the public-byte audit.
 8. Update the homepage only when its source needs a release-specific change;
-   its versionless `releases/latest` links remain in the verified website 1.21.8
-   production deployment. Keep AMD/Pi physical tasks open and patch forward from findings.
+   verify its versionless `releases/latest` links against the public downloads. Keep AMD/Pi physical tasks open and patch forward from findings.
 
 Use one evidence/closure record with authoritative PR/run links and a task
 receipt after the real results exist. No new PR is needed solely to record

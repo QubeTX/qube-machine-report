@@ -142,10 +142,20 @@ jobs:
         if: matrix.os == 'windows-11-arm'
         shell: pwsh
         run: '& scripts/install-pinned-cargo-dist.ps1'
+      - name: Freeze published managed upgrade history for native ARM64
+        if: matrix.os == 'windows-11-arm'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          ./scripts/freeze-windows-upgrade-baseline.ps1 -Tag v5.3.0 -Directory legacy -ManagedOnly
+          ./scripts/freeze-windows-upgrade-baseline.ps1 -Tag v5.4.1 -Directory managed-reference -ManagedOnly
       - name: Exercise native Windows ARM64 installer lifecycle
         if: matrix.os == 'windows-11-arm'
+        env:
+          TR300_VALIDATION_API_TOKEN: ${{ github.token }}
         shell: pwsh
-        run: ./scripts/test-windows-arm64-lifecycle.ps1 -BuildFromSource
+        run: ./scripts/test-windows-arm64-lifecycle.ps1 -BuildFromSource -LegacyDirectory legacy -ManagedReferenceDirectory managed-reference
       - name: Exercise native terminal and OpenSSH startup sessions
         if: matrix.os == 'ubuntu-latest' || matrix.os == 'macos-15'
         shell: bash

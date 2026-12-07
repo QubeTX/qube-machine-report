@@ -24,7 +24,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 > verification logs are in [`TESTING.md`](./TESTING.md). Agent-facing
 > repository tour and release checklist are in [`AGENTS.md`](./AGENTS.md).
 > The current publication continuation is
-> [`docs/agents/handoff/2026-12-01-v5.3.0-settings-arrow-keys.md`](./docs/agents/handoff/2026-12-01-v5.3.0-settings-arrow-keys.md).
+> [`docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md`](./docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md).
 > The July `001`/`002` handoffs remain historical Mac/shared and personal-fleet
 > checkpoints.
 >
@@ -76,7 +76,7 @@ private Windows acceptance, native Intel/ARM proof, or public smoke gates.
 
 TR-300 is a cross-platform system information report tool written in Rust. It displays system information in a compact fixed-width table using Unicode box-drawing characters and bar graphs.
 
-TR-300 **5.3.0** is the current public GitHub release. Crates.io has **5.4.0**. Its GitHub draft remains private after verification found an x64 installer dependency. The public distribution contains 34 verified assets. [5.3.0 publication record](docs/agents/handoff/2026-12-01-v5.3.0-settings-arrow-keys.md)
+TR-300 **5.4.1** is the current public GitHub release and unyanked crate. Its 44 verified assets include native x64 and ARM64 Windows downloads. [5.4.1 publication record](docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md)
 
 The historical security distribution was **4.4.4**, immutable source/tag `9f5110a3e8665f5fa2eb2e1744778c8025dc241f`.
 Release `441625880` published at `2026-11-11T12:29:18Z` with exactly 34 audited
@@ -401,7 +401,9 @@ state rejects the channel), recognizes `soc_thermal`, and falls back to a
 cpu/soc-labeled thermal zone. Windows probes `nvidia-smi` only after NVIDIA
 adapter detection and uses `CommandTimeout::Fast` or `Normal` with the
 collection mode; Windows CPU temperature stays `None`/JSON `null` because ACPI
-zone identity does not prove CPU ownership. macOS reports no thermals. Absence
+zone identity does not prove CPU ownership. Per-adapter Windows temperatures
+can also come from D3DKMT. The aggregate Windows GPU temperature retains its
+NVIDIA source. macOS reports no thermals. Absence
 omits the table/Markdown row; additive schema-v1 JSON keys are
 `cpu.temperature_c` / `cpu.gpu_temperature_c`.
 
@@ -659,11 +661,12 @@ repro commands are in the
   package bytes; a fresh protected
   `crates-io` runner executes no package code while a short-lived OIDC token is
   present, publishes with `--no-verify`, and verifies public hash/provenance.
-- **`windows-installers.yml`** — after the private cargo-dist draft, builds the
-  Corporate MSI plus both Global/Corporate Inno EXEs and adds six exact assets
-  through a fresh checkout-free publisher, producing a private 30-asset draft.
+- **`windows-installers.yml`** — after the private cargo-dist draft, uses the
+  x64 and ARM64 release ZIPs to build both editions in MSI and EXE formats. A
+  fresh publisher uploads the eight installers and their checksums to the
+  private draft, bringing it to 40 assets.
 - **`windows-installer-validation.yml`** — disposable Windows jobs validate
-  the exact private 30-asset set before publication, attest fresh installs plus
+  the exact private 40-asset set before publication, attest fresh installs plus
   authenticated direct prior-to-candidate transitions/uninstall/takeover while
   public `latest` remains unchanged, and run the real updater-to-candidate
   matrix only after finalization.
@@ -672,7 +675,7 @@ repro commands are in the
   managed refusal, checksum-bound public-v4.2.2-managed refresh and
   receipt-aware preparation, PKG/DMG lifecycles, native upgrades, and
   PKG-to-managed takeover, consumes the exact Windows acceptance proof, and is the sole fresh
-  publisher that may expose the exact 34-asset stable release.
+  publisher that may expose the exact 44-asset stable release.
 
 Workflow sequencing is product logic. Apple-signing and contents-write jobs are
 fresh boundaries: no checkout, repository script, or package/dependency code may
@@ -772,7 +775,7 @@ A physical Mac is optional unless CI exposes a GUI-only defect.
 Uses **cargo-dist** (v0.31.0). For new package/artifact bytes, the procedure —
 version decision →
 reviewed PR → exact-main CI → automatic trusted-OIDC crate publication → tag →
-private 24-asset draft → Windows 30-asset assembly/acceptance → macOS 34-asset
+private 24-asset draft → Windows 40-asset assembly/acceptance → macOS 44-asset
 finalization → public smokes → fix-forward — is the
 [`release`](./.claude/skills/release/SKILL.md) skill, with [`AGENTS.md`](./AGENTS.md)
 § "Release checklist" as the canonical doc list. Load-bearing invariants:
@@ -798,10 +801,10 @@ and release-asset gates.
   Create `git tag vX.Y.Z` and push the single tag explicitly — never
   `git push --tags`.
 - `release.yml` creates a private 24-asset draft. `windows-installers.yml` takes
-  it to 30, private Windows validation attests those exact bytes, and only
-  `macos-installer.yml` may add four native assets and publish the exact 34.
+  it to 40, private Windows validation attests those exact bytes, and only
+  `macos-installer.yml` may add four native assets and publish the exact 44.
   Require post-public updater/Linux/macOS smokes before homepage/final closure.
-- v5.3.0 is the complete public GitHub distribution. Historical complete baselines include v5.2.0, v5.1.0, v5.0.0, v4.5.1, v4.5.0, v4.4.4, v4.4.0 and v4.3.12. Preserve the failed v4.4.1/v4.4.2/v4.4.3
+- v5.4.1 is the complete public GitHub distribution. Historical complete baselines include v5.3.0, v5.2.0, v5.1.0, v5.0.0, v4.5.1, v4.5.0, v4.4.4, v4.4.0 and v4.3.12. Preserve the failed v4.4.1/v4.4.2/v4.4.3
   tags and private v4.4.2/v4.4.3 drafts. The v4.3.0 through
   v4.3.11 crates/tags stay published and
   immutable; v4.3.5, v4.3.6, v4.3.7, and v4.3.8 each have one exact private 24-asset

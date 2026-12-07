@@ -5,9 +5,9 @@
 > `docs/architecture-decisions.md`.
 
 **Last updated:** 2026-12-07
-**Complete public GitHub distribution / crates.io / working manifest:** 5.3.0 / 5.4.0 / 5.4.1
+**Complete public GitHub distribution / crates.io / working manifest:** 5.4.1 / 5.4.1 / 5.4.2
 
-TR-300 **5.3.0** is the current public GitHub release. Crates.io has **5.4.0**. Its GitHub draft remains private after verification found an x64 installer dependency. The public distribution contains 34 verified assets. [5.3.0 publication record](docs/agents/handoff/2026-12-01-v5.3.0-settings-arrow-keys.md) The preceding [5.2.0 release](docs/agents/handoff/2026-12-01-v5.2.0-interactive-settings.md) introduced the interactive terminal settings screen.
+TR-300 **5.4.1** is the current public GitHub release and unyanked crate. Its 44 verified assets include native x64 and ARM64 Windows downloads. [5.4.1 publication record](docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md) The [5.2.0 release](docs/agents/handoff/2026-12-01-v5.2.0-interactive-settings.md) introduced the interactive terminal settings screen.
 
 Historical security release: immutable `v4.4.4` at
 `9f5110a3e8665f5fa2eb2e1744778c8025dc241f`. Public release `441625880`
@@ -242,9 +242,9 @@ published on crates.io and GitHub as v4.3.12; the release carries
 battery, thermal, and Windows full-mode improvements. A `main` push starts CI
 and the crate-publication workflow together; the registry-uncredentialed
 validator waits for that exact CI run to pass before the fresh protected OIDC
-publisher can run. GitHub publication remains a private
-24-asset draft → private 30-asset Windows candidate → exact private Windows
-acceptance proof → macOS-only 34-asset finalization chain. The Apple secrets are
+publisher can run. The v4.3.12 GitHub release began as a 24-asset draft.
+Windows validation qualified the 30-asset candidate and the macOS workflow
+published 34 assets. The Apple secrets are
 in `apple-signing`; native ARM/Intel preflight passed, repository copies and the
 temporary migration token are gone, and PR #16 removed the one-time workflow.
 The crates.io publisher tuple, automatic exact-main publication, and
