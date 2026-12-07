@@ -7,6 +7,10 @@ as passed.
 
 ## Per-version verification log
 
+### v5.4.2 — Windows managed updater (candidate)
+
+Qualify the managed updater before and after staging both command files. For affected 5.3.0 and 5.4.1 clients, verify the old commands and receipt survive a refused update, then recover using the exact official PowerShell installer. Exercise updates from both command names on the Windows ARM64 runner.
+
 ### v5.4.1 — GPU reporting and native Windows ARM64 (2026-12-07)
 
 All eight Windows installers were built from their architecture's portable ZIP. The [private Windows matrix](https://github.com/QubeTX/qube-machine-report/actions/runs/47822690596) passed 17 jobs, including native ARM64 custom-folder upgrades and offline repair. Both Mac architectures passed signing, notarization and direct PKG lifecycle checks. All 44 public downloads matched their sizes and digests. Both commands from the public x64 ZIP reported per-adapter GPU activity on the hybrid Intel/NVIDIA workstation. The Intel Arc measured 0% in a detailed sample and had no temperature reading. The GeForce RTX 4070 Laptop measured 11% at 56.5 °C in the same sample. Physical Windows-on-ARM GPU sensor accuracy is unverified. See the [release and checksum record](docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md).

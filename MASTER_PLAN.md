@@ -5,7 +5,7 @@
 > `docs/architecture-decisions.md`.
 
 **Last updated:** 2026-12-07
-**Complete public GitHub distribution / crates.io / working manifest:** 5.4.1 / 5.4.1 / 5.4.1
+**Complete public GitHub distribution / crates.io / working manifest:** 5.4.1 / 5.4.1 / 5.4.2
 
 TR-300 **5.4.1** is the current public GitHub release and unyanked crate. Its 44 verified assets include native x64 and ARM64 Windows downloads. [5.4.1 publication record](docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md) The [5.2.0 release](docs/agents/handoff/2026-12-01-v5.2.0-interactive-settings.md) introduced the interactive terminal settings screen.
 

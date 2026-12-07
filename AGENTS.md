@@ -106,7 +106,7 @@ operating guidance: https://github.com/RealEmmettS/shaughv-tasks/tree/main/skill
 - Cargo package name: `tr300`
 - Library import path: `tr300`
 - Current crates.io / complete GitHub distribution / working manifest:
-  `5.4.1` / `5.4.1` / `5.4.1`. See the [5.4.1 publication record](docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md). Historical v4.4.0 qualification: CI `36084969867` and crates `36084969841` attempt 2,
+  `5.4.1` / `5.4.1` / `5.4.2`. See the [5.4.1 publication record](docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md). Historical v4.4.0 qualification: CI `36084969867` and crates `36084969841` attempt 2,
   Release `36085847270`, Windows `36086249950`, private validation
   `36086484931` attempt 2, and Mac publication `36086249996` passed.
 - Prior v4.3.12 distribution ledger: working manifest was `4.3.12` (battery hardening, Windows

@@ -6475,7 +6475,7 @@ def check_windows_validation_provenance(workflow: str) -> None:
 
     installed_pair = extract_unique_named_step(channels, "Match both installed x64 commands to the frozen release ZIP", label)
     for bound in (
-        "if: startsWith(matrix.kind, 'msi-') || startsWith(matrix.kind, 'exe-')",
+        "if: startsWith(matrix.kind, 'msi-') || startsWith(matrix.kind, 'exe-') || matrix.kind == 'powershell'",
         "candidate/tr300-x86_64-pc-windows-msvc.zip",
         '$expected[0].digest -cne "sha256:$digest"',
         "foreach ($name in 'tr300.exe', 'report.exe')",
@@ -6640,6 +6640,33 @@ def check_windows_validation_provenance(workflow: str) -> None:
         "Verify reports, channel, registration, PATH, and safe update result",
         label,
     )
+    for needle in (
+        "$managedBefore = @(Get-ManagedHashes $env:INSTALLED_VERSION)",
+        "$env:INSTALLED_VERSION -cnotin @('5.3.0','5.4.1')",
+        "$update.exact_installer_url -cne $wrapper",
+        "$attempts.Count -ne 1",
+        "$attempts[0].strategy -cne 'installer_powershell'",
+        "$attempts[0].result -cne 'skipped'",
+        "$attempts[0].message -cne 'matching cargo-dist receipt is unavailable; the renamed old executable was restored'",
+        "$restored = @(Get-ManagedHashes $env:INSTALLED_VERSION)",
+        "($managedBefore -join ',') -cne ($restored -join ',')",
+    ):
+        require(channel_verify, needle, f"{label} recognized historical managed recovery")
+    arm = extract_job(workflow, "arm64-channels", label)
+    for needle in (
+        "runs-on: windows-11-arm",
+        "-Tag $env:PREVIOUS_TAG -Directory prior",
+        "-Tag v5.3.0 -Directory legacy",
+        "-PreviousDirectory prior -PreviousVersion $env:PREVIOUS_VERSION -LegacyDirectory legacy",
+    ):
+        require(arm, needle, f"{label} immediate and historical ARM upgrade qualification")
+    ci_arm = extract_job(CI_WORKFLOW.read_text(encoding="utf-8"), "test", CI_WORKFLOW.name)
+    for needle in (
+        "-Tag v5.3.0 -Directory legacy -ManagedOnly",
+        "-Tag v5.4.1 -Directory managed-reference -ManagedOnly",
+        "-BuildFromSource -LegacyDirectory legacy -ManagedReferenceDirectory managed-reference",
+    ):
+        require(ci_arm, needle, f"{label} historical pre-tag managed qualification")
     require(
         channel_verify,
         "VALIDATION_MODE: ${{ needs.resolve.outputs.validation_mode }}",

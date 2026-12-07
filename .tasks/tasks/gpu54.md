@@ -1,4 +1,4 @@
-# Ship TR-300 5.4.1 GPU reporting and native Windows ARM64
+# Ship TR-300 5.4.2 GPU reporting and native Windows ARM64
 
 ## Status
 

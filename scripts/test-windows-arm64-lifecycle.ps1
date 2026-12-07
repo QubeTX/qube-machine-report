@@ -6,7 +6,9 @@ param(
     [Parameter(Mandatory, ParameterSetName='candidate')][string]$AssetDirectory,
     [Parameter(ParameterSetName='candidate')][ValidateSet('private','public')][string]$Mode,
     [Parameter(ParameterSetName='candidate')][string]$PreviousDirectory,
-    [Parameter(ParameterSetName='candidate')][string]$PreviousVersion
+    [Parameter(ParameterSetName='candidate')][string]$PreviousVersion,
+    [Parameter(Mandatory)][string]$LegacyDirectory,
+    [Parameter(Mandatory, ParameterSetName='source')][string]$ManagedReferenceDirectory
 )
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ARCH -ne 'ARM64' -or
@@ -26,6 +28,9 @@ $msiexec = Join-Path $system 'msiexec.exe'
 $metadata = cargo metadata --locked --no-deps --format-version=1 | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { throw 'Cannot read locked package metadata' }
 $version = $metadata.packages[0].version
+$LegacyDirectory = (Resolve-Path -LiteralPath $LegacyDirectory).Path
+$managedReferenceVersion = '5.4.1'
+if ($BuildFromSource) { $ManagedReferenceDirectory = (Resolve-Path -LiteralPath $ManagedReferenceDirectory).Path }
 
 function Invoke-Setup([string]$Program, [string[]]$Arguments) {
     $log = Join-Path $scratch ("installer-{0}.log" -f [guid]::NewGuid())
@@ -68,6 +73,22 @@ function Assert-Commands([string]$Bin, [string]$Version, [int]$Machine = 0xaa64)
     }
 }
 
+# Compare installed bytes with the already authenticated archive, including
+# report.exe; --version alone would permit a different build of the same tag.
+function Assert-ArchivedCommands([string]$Bin, [string]$Archive) {
+    $zip = [IO.Compression.ZipFile]::OpenRead($Archive)
+    try {
+        foreach ($name in 'tr300.exe','report.exe') {
+            $entries = @($zip.Entries | Where-Object FullName -CEQ $name)
+            if ($entries.Count -ne 1 -or !$entries[0].Length) { throw "Missing or ambiguous $name in $Archive" }
+            $stream = $entries[0].Open()
+            try { $expected = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) }
+            finally { $stream.Dispose() }
+            if ((Get-FileHash -LiteralPath (Join-Path $Bin $name)).Hash -cne $expected) { throw "$name differs from $Archive" }
+        }
+    } finally { $zip.Dispose() }
+}
+
 function Get-Owners {
     @(Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue
       Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue) |
@@ -107,7 +128,7 @@ function Get-Packages([string]$Directory, [string]$Edition, [string]$Format, [st
     Join-Path $Directory "$Prefix$suffix$extension"
 }
 
-function Assert-Update([string]$File, [string]$Channel, [bool]$Available) {
+function Invoke-Update([string]$File, [bool]$Available) {
     $stdout = Join-Path $scratch 'updater.stdout'
     $stderr = Join-Path $scratch 'updater.stderr'
     $options = @{}
@@ -117,15 +138,21 @@ function Assert-Update([string]$File, [string]$Channel, [bool]$Available) {
     $process = Start-Process -FilePath $File -ArgumentList 'update','--json' -Wait -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput $stdout -RedirectStandardError $stderr @options
     $lines = @(Get-Content -LiteralPath $stdout)
-    if ($process.ExitCode -ne 0 -or $lines.Count -ne 1) {
-        $details = Get-Content -LiteralPath $stderr -Raw
-        throw "Updater failed for $Channel with exit $($process.ExitCode). Stdout $lines. Stderr $details"
-    }
-    $result = $lines[0] | ConvertFrom-Json
-    $expectedLatest = if ($Mode -eq 'public') { $version } else { $PreviousVersion }
-    if ($result.install_channel -ne $Channel -or $result.success -ne $true -or $result.latest_version -ne $expectedLatest -or
-        $result.requires_user_action -ne $false -or $result.update_available -ne $Available) {
-        throw "Unexpected updater result for $Channel ($Available, latest $expectedLatest): $($lines[0])"
+    $details = Get-Content -LiteralPath $stderr -Raw
+    if ($lines.Count -ne 1) { throw "Unexpected update output from $File, exit $($process.ExitCode): $lines $details" }
+    [pscustomobject]@{ ExitCode = $process.ExitCode; Json = ($lines[0] | ConvertFrom-Json); Output = "$lines $details" }
+}
+
+function Assert-Update([string]$File, [string]$Channel, [bool]$Available, [string]$ExpectedLatest, [string]$ExpectedCurrent) {
+    if (!$ExpectedLatest) { $ExpectedLatest = if ($Mode -eq 'public') { $version } else { $PreviousVersion } }
+    $run = Invoke-Update $File $Available
+    $result = $run.Json
+    if ($run.ExitCode -ne 0 -or $result.action -ne 'update' -or $result.install_channel -ne $Channel -or
+        $result.success -ne $true -or $result.latest_version -ne $ExpectedLatest -or
+        $result.requires_user_action -ne $false -or $result.update_available -ne $Available -or
+        ($ExpectedCurrent -and $result.current_version -ne $ExpectedCurrent) -or
+        ($Available -and $Channel -eq 'powershell-installer' -and $result.strategy -ne 'installer_powershell')) {
+        throw "Unexpected updater result for $Channel ($Available, latest $ExpectedLatest), exit $($run.ExitCode): $($run.Output)"
     }
 }
 
@@ -164,6 +191,15 @@ if ($PreviousDirectory -and (Test-Path (Join-Path $PreviousDirectory "$base.msi"
     foreach ($file in 'Cargo.toml','Cargo.lock','rust-toolchain.toml','build.rs','src','README.md','LICENSE') {
         Copy-Item -LiteralPath (Join-Path $repo $file) -Destination $fixture -Recurse
     }
+    if ($BuildFromSource) {
+        # Pin only this throwaway client's discovery URL. Its normal update
+        # path will fetch the official wrapper for this immutable public tag.
+        $updaterSource = Join-Path $fixture 'src/update.rs'
+        $source = [IO.File]::ReadAllText($updaterSource)
+        $latestApi = 'https://api.github.com/repos/QubeTX/qube-machine-report/releases/latest'
+        if (($source.Split($latestApi).Count - 1) -ne 1) { throw 'Cannot bind fixture release API URL' }
+        [IO.File]::WriteAllText($updaterSource,$source.Replace($latestApi,$latestApi.Replace('/latest',"/tags/v$managedReferenceVersion")))
+    }
     $toml = Join-Path $fixture 'Cargo.toml'
     $lock = Join-Path $fixture 'Cargo.lock'
     $search = 'version = "{0}"' -f $version
@@ -180,9 +216,14 @@ if ($PreviousDirectory -and (Test-Path (Join-Path $PreviousDirectory "$base.msi"
     $buildDir = $metadata.target_directory
     cargo build --locked --release --bins --target $target --target-dir $buildDir --manifest-path $toml
     if ($LASTEXITCODE -ne 0) { throw 'Native lower-version fixture build failed' }
-    Build-Packages (Join-Path $buildDir "$target/release") $older $olderVersion
+    $fixtureBin = Join-Path $buildDir "$target/release"
+    Build-Packages $fixtureBin $older $olderVersion
 }
 
+$baselines = @([pscustomobject]@{ Directory = $LegacyDirectory; Version = '5.3.0'; Machine = 0x8664 })
+if ($PreviousDirectory -and $PreviousVersion -ne '5.3.0') {
+    $baselines += [pscustomobject]@{ Directory = $PreviousDirectory; Version = $PreviousVersion; Machine = 0xaa64 }
+}
 foreach ($edition in 'Global','Corporate') {
     $root = if ($edition -eq 'Global') { Join-Path $env:ProgramFiles 'tr300' } else { Join-Path $env:LOCALAPPDATA 'Programs/tr300' }
     foreach ($format in 'msi','exe') {
@@ -230,33 +271,37 @@ foreach ($edition in 'Global','Corporate') {
         Invoke-Setup $msiexec @('/x', $owner.PSChildName, '/qn','/norestart')
         if (@(Get-Owners).Count -or (Test-Path $exe) -or (Test-Path $report) -or (Test-Path (Join-Path $location 'InstallerSource'))) { throw 'Native uninstall left registered commands' }
     }
-    if ($PreviousDirectory -and (Test-Path (Get-Packages $PreviousDirectory $edition 'msi' 'tr300-x86_64-pc-windows-msvc'))) {
-        $bin = Join-Path $root 'bin'
-        $baseline = Get-Packages $PreviousDirectory $edition 'msi' 'tr300-x86_64-pc-windows-msvc'
-        $p = Start-Process -FilePath $msiexec -WorkingDirectory $system -WindowStyle Hidden -Wait -PassThru -ArgumentList @('/i', ('"{0}"' -f $baseline), '/qn', '/norestart')
-        if ($p.ExitCode -eq 1633) {
-            if (@(Get-Owners).Count -or (Test-Path (Join-Path $bin 'tr300.exe'))) { throw 'Rejected x64 MSI modified ARM64 installation' }
-            Write-Host "Windows Installer rejected the x64 $edition baseline with ERROR_INSTALL_PLATFORM_UNSUPPORTED (1633)"
-            continue
-        }
-        if ($p.ExitCode -notin 0,3010) { throw "Unexpected x64 installer exit $($p.ExitCode)" }
-        Assert-Commands $bin $PreviousVersion 0x8664
-        if ($Mode -eq 'public') {
-            $channel = "msi-$($edition.ToLowerInvariant())"
-            Assert-Update (Join-Path $bin 'tr300.exe') $channel $true
-            if ([version]$PreviousVersion -lt [version]'5.4.0') {
-                # Old clients select the x64 asset. The upgraded 5.4 client
-                # then chooses ARM64, even though both packages are 5.4.
-                Assert-Commands $bin $version 0x8664
-                Assert-Update (Join-Path $bin 'tr300.exe') $channel $true
+    if (!$BuildFromSource) {
+        $x64MsiSupported = $false
+        foreach ($prior in $baselines) {
+            $bin = Join-Path $root 'bin'
+            $baseline = Get-Packages $prior.Directory $edition 'msi' 'tr300-x86_64-pc-windows-msvc'
+            $p = Start-Process -FilePath $msiexec -WorkingDirectory $system -WindowStyle Hidden -Wait -PassThru -ArgumentList @('/i', ('"{0}"' -f $baseline), '/qn', '/norestart')
+            if ($p.ExitCode -eq 1633) {
+                if (@(Get-Owners).Count -or (Test-Path (Join-Path $bin 'tr300.exe'))) { throw 'Rejected x64 MSI modified ARM64 installation' }
+                Write-Host "Windows Installer rejected the x64 $edition baseline with ERROR_INSTALL_PLATFORM_UNSUPPORTED (1633)"
+                continue
             }
-        } else {
-            Install-Package (Get-Packages $AssetDirectory $edition 'msi')
+            if ($p.ExitCode -notin 0,3010) { throw "Unexpected x64 installer exit $($p.ExitCode)" }
+            $x64MsiSupported = $true
+            Assert-Commands $bin $prior.Version 0x8664
+            if ($Mode -eq 'public') {
+                $channel = "msi-$($edition.ToLowerInvariant())"
+                Assert-Update (Join-Path $bin 'tr300.exe') $channel $true
+                if ([version]$prior.Version -lt [version]'5.4.0') {
+                    # Old clients select the x64 asset. The upgraded 5.4 client
+                    # then chooses ARM64, even though both packages are 5.4.
+                    Assert-Commands $bin $version 0x8664
+                    Assert-Update (Join-Path $bin 'tr300.exe') $channel $true
+                }
+            } else {
+                Install-Package (Get-Packages $AssetDirectory $edition 'msi')
+            }
+            $owner = Assert-Owner $edition 'msi' $version
+            Assert-Commands $bin $version
+            Invoke-Setup $msiexec @('/x',$owner.PSChildName,'/qn','/norestart')
         }
-        $owner = Assert-Owner $edition 'msi' $version
-        Assert-Commands $bin $version
-        Invoke-Setup $msiexec @('/x',$owner.PSChildName,'/qn','/norestart')
-        if ($Mode -eq 'public') {
+        if ($Mode -eq 'public' -and $x64MsiSupported) {
             $sameVersion = Get-Packages $AssetDirectory $edition 'msi' 'tr300-x86_64-pc-windows-msvc'
             Install-Package $sameVersion
             Assert-Commands $bin $version 0x8664
@@ -265,6 +310,7 @@ foreach ($edition in 'Global','Corporate') {
             Assert-Update (Join-Path $bin $command) $channel $true
             $owner = Assert-Owner $edition 'msi' $version
             Assert-Commands $bin $version
+            Assert-ArchivedCommands $bin (Join-Path $AssetDirectory "$base.zip")
             Assert-Update (Join-Path $bin $command) $channel $false
             Invoke-Setup $msiexec @('/x',$owner.PSChildName,'/qn','/norestart')
         }
@@ -285,20 +331,12 @@ if ($p.ExitCode -ne 1603 -or @(Get-Owners).Count -or (Test-Path (Join-Path $fore
     throw 'ARM64 installer failed to preserve an unrelated report.exe at the custom destination'
 }
 
-if ($PreviousDirectory) {
-    $emulated = Join-Path $scratch 'portable-x64'
-    Expand-Archive -LiteralPath (Join-Path $PreviousDirectory 'tr300-x86_64-pc-windows-msvc.zip') -DestinationPath $emulated
-    $commands = @(Get-ChildItem $emulated -File -Recurse -Filter 'tr300.exe')
-    if ($commands.Count -ne 1) { throw 'Missing published x64 portable command pair' }
-    Assert-Commands $commands[0].DirectoryName $PreviousVersion 0x8664
-}
-
-function Invoke-FrozenManaged([string]$Directory, [switch]$LegacyHost) {
+function Invoke-FrozenManaged([string]$Directory, [switch]$LegacyHost, [string]$WrapperPath) {
     $directory = (Resolve-Path -LiteralPath $Directory).Path
     $env:TR300_DIST_INSTALLER_PATH = Join-Path $directory 'tr300-dist-installer.ps1'
     $env:TR300_DOWNLOAD_URL = ([uri]($directory + [IO.Path]::DirectorySeparatorChar)).AbsoluteUri.TrimEnd('/')
     try {
-        $installer = Join-Path $directory 'tr300-installer.ps1'
+        $installer = if ($WrapperPath) { $WrapperPath } else { Join-Path $directory 'tr300-installer.ps1' }
         if ($LegacyHost) {
             # Windows on ARM ships the emulated x86 Windows PowerShell 5 host.
             $hostPath = Join-Path $env:SystemRoot 'SysWOW64/WindowsPowerShell/v1.0/powershell.exe'
@@ -314,35 +352,122 @@ function Invoke-FrozenManaged([string]$Directory, [switch]$LegacyHost) {
     }
 }
 
-function Assert-ManagedReceipt([string]$Version, [string]$Bin) {
+function Get-ManagedReceiptPath {
     $config = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { $env:LOCALAPPDATA }
-    $receipt = Get-Content -LiteralPath (Join-Path $config 'tr300/tr300-receipt.json') -Raw | ConvertFrom-Json
+    Join-Path $config 'tr300/tr300-receipt.json'
+}
+
+function Assert-ManagedReceipt([string]$Version, [string]$Bin) {
+    $receipt = Get-Content -LiteralPath (Get-ManagedReceiptPath) -Raw | ConvertFrom-Json
     if ($receipt.version -ne $Version -or $receipt.provider.source -ne 'cargo-dist' -or
         $receipt.source.app_name -ne 'tr300' -or $receipt.source.owner -ne 'QubeTX' -or
         $receipt.binaries -notcontains 'tr300.exe' -or $receipt.binaries -notcontains 'report.exe' -or
         (Join-Path ([IO.Path]::GetFullPath($receipt.install_prefix)) 'bin') -ne $Bin -or @(Get-Owners).Count) { throw 'Wrong managed receipt or competing native owner' }
 }
 
-if ($BuildFromSource) {
-    # Exercise the actual pinned cargo-dist PowerShell script and both native
-    # and emulated host selection before the tag exists. Only the ARM64 ZIP is
-    # available: an x64 selection cannot succeed by falling back to emulation.
-    if ((dist --version).Trim() -cne 'cargo-dist 0.31.0') { throw 'Wrong cargo-dist bootstrap version' }
-    dist build --artifacts=global --output-format=json "--tag=v$version" | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'Could not build the global installer template' }
-    $raw = Join-Path $AssetDirectory 'tr300-dist-installer.ps1'
-    Copy-Item -LiteralPath (Join-Path $metadata.target_directory 'distrib/tr300-installer.ps1') -Destination $raw
-    $zip = Join-Path $AssetDirectory "$base.zip"
-    $sourceBin = Join-Path $metadata.target_directory 'release'
-    Compress-Archive -LiteralPath (Join-Path $sourceBin 'tr300.exe'),(Join-Path $sourceBin 'report.exe') -DestinationPath $zip
+function Assert-NoManagedBackups([string]$Bin) {
+    for ($attempt = 0; $attempt -lt 100; $attempt++) {
+        if (!@(Get-ChildItem -LiteralPath $Bin -Filter '.tr300*update-backup-*.exe' -Force).Count) { return }
+        Start-Sleep -Milliseconds 100
+    }
+    throw "Managed image handoff left a backup in $Bin"
+}
+
+function Invoke-LegacyManagedRecovery([string]$Bin, [string]$FromVersion, [string]$ToVersion, [string]$Candidate) {
+    if ([version]$FromVersion -gt [version]'5.4.1') { throw "Legacy fallback is invalid for $FromVersion" }
+    $command = Join-Path $Bin 'tr300.exe'
+    $owned = @($command, (Join-Path $Bin 'report.exe'), (Get-ManagedReceiptPath))
+    $before = @(Get-FileHash -LiteralPath $owned)
+    $run = Invoke-Update $command $true
+    $result = $run.Json
+    $official = "https://github.com/QubeTX/qube-machine-report/releases/download/v$ToVersion/tr300-installer.ps1"
+    $reason = 'matching cargo-dist receipt is unavailable; the renamed old executable was restored'
+    if ($run.ExitCode -ne 2 -or $result.action -cne 'update' -or $result.success -ne $false -or
+        $result.update_available -ne $true -or $result.requires_user_action -ne $true -or
+        $result.current_version -cne $FromVersion -or $result.latest_version -cne $ToVersion -or
+        $result.install_origin -cne 'cargo-or-installer' -or $result.install_channel -cne 'powershell-installer' -or
+        $result.exact_installer_url -cne $official -or $result.recovery_url -cne 'https://github.com/QubeTX/qube-machine-report/releases/latest' -or
+        @($result.attempts).Count -ne 1 -or $result.attempts[0].strategy -cne 'installer_powershell' -or
+        $result.attempts[0].result -cne 'skipped' -or $result.attempts[0].message -cne $reason) {
+        throw "Unexpected legacy managed update from $FromVersion to $ToVersion, exit $($run.ExitCode): $($run.Output)"
+    }
+    foreach ($record in $before) {
+        if ((Get-FileHash -LiteralPath $record.Path).Hash -cne $record.Hash) { throw "Rollback altered $($record.Path)" }
+    }
+    Assert-NoManagedBackups $Bin
+    Assert-ManagedReceipt $FromVersion $Bin
+    $download = Join-Path $scratch "managed-recovery-$FromVersion-to-$ToVersion.ps1"
+    $null = Invoke-WebRequest -Uri $result.exact_installer_url -OutFile $download
+    if ((Get-FileHash -LiteralPath $download).Hash -cne (Get-FileHash -LiteralPath (Join-Path $Candidate 'tr300-installer.ps1')).Hash) {
+        throw "Public recovery wrapper differs from the frozen v$ToVersion release"
+    }
+    Invoke-FrozenManaged $Candidate -WrapperPath $download
+    Assert-Commands $Bin $ToVersion
+    Assert-ManagedReceipt $ToVersion $Bin
+    Assert-ArchivedCommands $Bin (Join-Path $Candidate "$base.zip")
+    Write-Host "Verified v$FromVersion rollback and same-channel recovery to v$ToVersion"
+}
+
+function New-ManagedFixture([string]$Destination, [string]$Bin, [string]$FixtureVersion, [string]$GeneratedInstaller) {
+    $raw = Join-Path $Destination 'tr300-dist-installer.ps1'
+    $generated = [IO.File]::ReadAllText($GeneratedInstaller)
+    if ($FixtureVersion -ne $version) {
+        # cargo-dist embeds its release version in the tag URLs, app metadata
+        # and receipt JSON. Give the lower-version pair its matching receipt.
+        if (!$generated.Contains(('"version":"{0}"' -f $version))) { throw 'Missing generated cargo-dist receipt version' }
+        $generated = $generated.Replace($version,$FixtureVersion)
+    }
+    [IO.File]::WriteAllText($raw,$generated)
+    $zip = Join-Path $Destination "$base.zip"
+    Compress-Archive -LiteralPath (Join-Path $Bin 'tr300.exe'),(Join-Path $Bin 'report.exe') -DestinationPath $zip
     $template = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'managed-installers/tr300-installer.ps1'))
-    $template = $template.Replace('@TR300_TAG@',"v$version").Replace('@TR300_VERSION@',$version)
+    $template = $template.Replace('@TR300_TAG@',"v$FixtureVersion").Replace('@TR300_VERSION@',$FixtureVersion)
     $template = $template.Replace('@TR300_DIST_INSTALLER_SHA256@',(Get-FileHash $raw).Hash.ToLowerInvariant())
     $template = $template.Replace('@TR300_WINDOWS_ARCHIVE_SHA256@',('0'*64)).Replace('@TR300_WINDOWS_ARM64_ARCHIVE_SHA256@',(Get-FileHash $zip).Hash.ToLowerInvariant())
     if ($template.Contains('@TR300_')) { throw 'Unrendered managed installer input' }
-    [IO.File]::WriteAllText((Join-Path $AssetDirectory 'tr300-installer.ps1'),$template)
-    $cargoPrefix = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
-    $managedBin = Join-Path $cargoPrefix 'bin'
+    [IO.File]::WriteAllText((Join-Path $Destination 'tr300-installer.ps1'),$template)
+}
+
+$cargoPrefix = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+$managedBin = Join-Path $cargoPrefix 'bin'
+$managed = Join-Path $managedBin 'tr300.exe'
+if ($BuildFromSource) {
+    # Only the ARM64 ZIP is available to these candidate wrappers.
+    if ((dist --version).Trim() -cne 'cargo-dist 0.31.0') { throw 'Wrong cargo-dist bootstrap version' }
+    dist build --artifacts=global --output-format=json "--tag=v$version" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Could not build the global installer template' }
+    $generatedInstaller = Join-Path $metadata.target_directory 'distrib/tr300-installer.ps1'
+    New-ManagedFixture $AssetDirectory (Join-Path $metadata.target_directory 'release') $version $generatedInstaller
+    New-ManagedFixture $older $fixtureBin $olderVersion $generatedInstaller
+
+    # Replay the actual immutable 5.3 client while its public /latest still
+    # selects the frozen reference. Its API URL cannot be pinned retroactively.
+    $headers = @{}
+    if ($updateToken) { $headers.Authorization = "Bearer $updateToken" }
+    $liveLatest = Invoke-RestMethod 'https://api.github.com/repos/QubeTX/qube-machine-report/releases/latest' -Headers $headers
+    if ($liveLatest.tag_name -ceq "v$managedReferenceVersion") {
+        Invoke-FrozenManaged $LegacyDirectory
+        Assert-Commands $managedBin '5.3.0' 0x8664
+        Assert-ManagedReceipt '5.3.0' $managedBin
+        Assert-ArchivedCommands $managedBin (Join-Path $LegacyDirectory 'tr300-x86_64-pc-windows-msvc.zip')
+        Invoke-LegacyManagedRecovery $managedBin '5.3.0' $managedReferenceVersion $ManagedReferenceDirectory
+    } else {
+        Write-Host "The v5.3.0 client now discovers $($liveLatest.tag_name). Its v$managedReferenceVersion public recovery replay requires that tag to be latest."
+    }
+
+    # A patched, previous-version native client must succeed through the real
+    # managed updater, even after its running pair has been renamed. The
+    # fixture's tag lookup was pinned above, independent of future releases.
+    Invoke-FrozenManaged $older
+    Assert-Commands $managedBin $olderVersion
+    Assert-ManagedReceipt $olderVersion $managedBin
+    Assert-ArchivedCommands $managedBin (Join-Path $older "$base.zip")
+    Assert-Update (Join-Path $managedBin 'report.exe') 'powershell-installer' $true $managedReferenceVersion $olderVersion
+    Assert-Commands $managedBin $managedReferenceVersion
+    Assert-ManagedReceipt $managedReferenceVersion $managedBin
+    Assert-ArchivedCommands $managedBin (Join-Path $ManagedReferenceDirectory "$base.zip")
+    Assert-NoManagedBackups $managedBin
+
     foreach ($legacy in $false,$true) {
         Invoke-FrozenManaged $AssetDirectory -LegacyHost:$legacy
         Assert-Commands $managedBin $version
@@ -355,25 +480,25 @@ if ($BuildFromSource) {
 }
 
 if (-not $BuildFromSource) {
-    $cargoPrefix = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
-    $managedBin = Join-Path $cargoPrefix 'bin'
-    $managed = Join-Path $managedBin 'tr300.exe'
-    Invoke-FrozenManaged $PreviousDirectory
-    $baselineMachine = if ([version]$PreviousVersion -lt [version]'5.4.0') { 0x8664 } else { 0xaa64 }
-    Assert-Commands $managedBin $PreviousVersion $baselineMachine
-    Assert-ManagedReceipt $PreviousVersion $managedBin
-    if ($baselineMachine -eq 0x8664) {
-        foreach ($name in 'tr300.exe','report.exe') {
-            if ((Get-FileHash (Join-Path $managedBin $name)).Hash -ne (Get-FileHash (Join-Path $commands[0].DirectoryName $name)).Hash) { throw 'Legacy managed binary differs from published x64 ZIP' }
+    foreach ($prior in $baselines) {
+        Invoke-FrozenManaged $prior.Directory
+        Assert-Commands $managedBin $prior.Version $prior.Machine
+        Assert-ManagedReceipt $prior.Version $managedBin
+        $archive = if ($prior.Machine -eq 0x8664) { 'tr300-x86_64-pc-windows-msvc.zip' } else { "$base.zip" }
+        Assert-ArchivedCommands $managedBin (Join-Path $prior.Directory $archive)
+        if ($Mode -eq 'public') {
+            if ([version]$prior.Version -le [version]'5.4.1') {
+                Invoke-LegacyManagedRecovery $managedBin $prior.Version $version $AssetDirectory
+            } else {
+                Assert-Update $managed 'powershell-installer' $true $version $prior.Version
+            }
+        } else {
+            Invoke-FrozenManaged $AssetDirectory -LegacyHost
         }
+        Assert-Commands $managedBin $version
+        Assert-ManagedReceipt $version $managedBin
+        Assert-ArchivedCommands $managedBin (Join-Path $AssetDirectory "$base.zip")
     }
-    if ($Mode -eq 'public') {
-        Assert-Update $managed 'powershell-installer' $true
-    } else {
-        Invoke-FrozenManaged $AssetDirectory -LegacyHost
-    }
-    Assert-Commands $managedBin $version
-    Assert-ManagedReceipt $version $managedBin
 
     if ($Mode -eq 'public') {
         # The cargo-dist receipt identifies the installed version and command
@@ -389,10 +514,12 @@ if (-not $BuildFromSource) {
                 Copy-Item -LiteralPath (Join-Path $images[0].DirectoryName $name) -Destination (Join-Path $managedBin $name) -Force
             }
             Assert-Commands $managedBin $version 0x8664
-            Assert-Update (Join-Path $managedBin $entryPoint) 'powershell-installer' $true
+            Assert-Update (Join-Path $managedBin $entryPoint) 'powershell-installer' $true $version $version
             Assert-Commands $managedBin $version
             Assert-ManagedReceipt $version $managedBin
-            Assert-Update (Join-Path $managedBin $entryPoint) 'powershell-installer' $false
+            Assert-ArchivedCommands $managedBin (Join-Path $AssetDirectory "$base.zip")
+            Assert-NoManagedBackups $managedBin
+            Assert-Update (Join-Path $managedBin $entryPoint) 'powershell-installer' $false $version $version
         }
     }
     Install-Package (Get-Packages $AssetDirectory 'Corporate' 'exe')

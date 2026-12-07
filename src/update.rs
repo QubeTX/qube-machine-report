@@ -868,10 +868,7 @@ fn try_strategy(strategy: UpdateStrategy, latest: &str) -> Result<(), StrategyEr
     #[cfg(windows)]
     if matches!(
         strategy,
-        UpdateStrategy::Cargo
-            | UpdateStrategy::InstallerPowerShell
-            | UpdateStrategy::MsiCorporate
-            | UpdateStrategy::ExeCorporate
+        UpdateStrategy::Cargo | UpdateStrategy::MsiCorporate | UpdateStrategy::ExeCorporate
     ) {
         return with_windows_live_image_handoff(|| try_strategy_inner(strategy, latest));
     }
@@ -907,10 +904,7 @@ fn try_strategy_inner(strategy: UpdateStrategy, latest: &str) -> Result<(), Stra
             try_installer_wget(latest)?;
             verify_installer_post_install(latest, "shell installer")
         }
-        UpdateStrategy::InstallerPowerShell => {
-            try_installer_powershell(latest)?;
-            verify_installer_post_install(latest, "PowerShell installer")
-        }
+        UpdateStrategy::InstallerPowerShell => try_installer_powershell(latest),
         UpdateStrategy::MsiGlobal => try_msi_install(
             &release_asset_url(latest, native_asset(MSI_GLOBAL_ASSET)),
             latest,
@@ -1282,6 +1276,33 @@ impl WindowsLiveImageHandoff {
 
     fn begin() -> Result<Self, StrategyError> {
         Self::plan()?.rename_live_image()
+    }
+
+    fn update_managed(
+        self,
+        receipt_path: &std::path::Path,
+        install_and_verify: impl FnOnce(&str) -> Result<(), StrategyError>,
+    ) -> Result<(), StrategyError> {
+        // Both paths still exist here. Once the pair has been staged, asking
+        // Windows to canonicalize the original executable can no longer bind
+        // it to the installation named in the receipt.
+        let receipt = std::fs::read(receipt_path)
+            .ok()
+            .and_then(|data| serde_json::from_slice(&data).ok());
+        let prefix = receipt
+            .as_ref()
+            .and_then(crate::migrate::managed_receipt_prefix)
+            .filter(|value| {
+                let root = std::path::Path::new(value);
+                root.is_absolute()
+                    && self.original.is_file()
+                    && crate::migrate::same_path(&root.join(r"bin\tr300.exe"), &self.original)
+            })
+            .ok_or_else(|| {
+                StrategyError::Preflight("matching cargo-dist receipt is unavailable".into())
+            })?;
+        let staged = self.rename_live_image()?;
+        staged.finish(install_and_verify(prefix))
     }
 
     fn begin_with_backup(backup: &std::path::Path) -> Result<Self, StrategyError> {
@@ -1767,6 +1788,9 @@ fn windows_powershell_install_command(
             "-Command",
             &script,
         ])
+        // The wrapper and cargo-dist both give TR300_INSTALL_DIR priority
+        // over CARGO_DIST_FORCE_INSTALL_DIR. Use the verified installation.
+        .env_remove("TR300_INSTALL_DIR")
         .env("CARGO_DIST_FORCE_INSTALL_DIR", prefix);
     Ok(command)
 }
@@ -1777,17 +1801,20 @@ fn try_installer_powershell(latest: &str) -> Result<(), StrategyError> {
         "$ErrorActionPreference='Stop'; irm {} | iex",
         release_asset_url(latest, PS_INSTALLER_ASSET)
     );
-    let prefix = cargo_dist_install_prefix().ok_or_else(|| {
+    let receipt = cargo_dist_receipt_path().ok_or_else(|| {
         StrategyError::Preflight("matching cargo-dist receipt is unavailable".into())
     })?;
     let launcher = trusted_windows_powershell()?;
-    let mut command =
-        windows_powershell_install_command(&launcher, &script, &prefix).map_err(|error| {
-            StrategyError::Preflight(format!(
-                "could not prepare trusted Windows PowerShell: {error}"
-            ))
-        })?;
-    run_prepared_command_status(&mut command, &launcher.to_string_lossy())
+    WindowsLiveImageHandoff::plan()?.update_managed(&receipt, |prefix| {
+        let mut command =
+            windows_powershell_install_command(&launcher, &script, prefix).map_err(|error| {
+                StrategyError::Preflight(format!(
+                    "could not prepare trusted Windows PowerShell: {error}"
+                ))
+            })?;
+        run_prepared_command_status(&mut command, &launcher.to_string_lossy())?;
+        verify_installer_post_install(latest, "PowerShell installer")
+    })
 }
 
 #[cfg(not(windows))]
@@ -2549,9 +2576,7 @@ fn try_exe_install(_url: &str, _latest: &str) -> Result<(), StrategyError> {
 fn cargo_dist_receipt_path() -> Option<std::path::PathBuf> {
     #[cfg(windows)]
     {
-        std::env::var_os("LOCALAPPDATA")
-            .map(std::path::PathBuf::from)
-            .map(|path| path.join("tr300").join("tr300-receipt.json"))
+        crate::migrate::cargo_dist_receipt_path(&crate::migrate::MigrateOptions::default())
     }
     #[cfg(not(windows))]
     {
@@ -2630,6 +2655,7 @@ pub(crate) fn cargo_dist_modify_path(exe: &std::path::Path) -> bool {
         .unwrap_or(true)
 }
 
+#[cfg(unix)]
 fn cargo_dist_install_prefix() -> Option<String> {
     let contents = std::fs::read_to_string(cargo_dist_receipt_path()?).ok()?;
     let receipt: serde_json::Value = serde_json::from_str(&contents).ok()?;
@@ -3308,6 +3334,107 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn managed_update_binds_the_installed_prefix_before_renaming_the_pair() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("custom managed prefix");
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let handoff = paired_handoff_fixture(&bin);
+        let receipt = fixture.path().join("tr300-receipt.json");
+        let registered = serde_json::json!({
+            "provider": {"source": "cargo-dist"},
+            "source": {"app_name": "tr300"},
+            "install_prefix": root,
+            "binaries": ["tr300.exe", "report.exe"]
+        });
+        std::fs::write(&receipt, registered.to_string()).unwrap();
+        let result = handoff.update_managed(&receipt, |prefix| {
+            assert_eq!(std::path::Path::new(prefix), root);
+            assert!(!bin.join("tr300.exe").exists());
+            assert!(!bin.join("report.exe").exists());
+            for name in ["tr300.exe", "report.exe"] {
+                std::fs::write(bin.join(name), b"unverified candidate").unwrap();
+            }
+            Err(StrategyError::Runtime("fixture verification failed".into()))
+        });
+        assert!(matches!(result, Err(StrategyError::Runtime(_))));
+        assert_eq!(std::fs::read(bin.join("tr300.exe")).unwrap(), b"old tr300");
+        assert_eq!(
+            std::fs::read(bin.join("report.exe")).unwrap(),
+            b"old report"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn managed_update_rejects_an_unrelated_prefix_or_receipt_before_staging() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("managed");
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let receipt = fixture.path().join("receipt.json");
+        for (provider, app, prefix) in [
+            ("cargo-dist", "tr300", fixture.path()),
+            ("other", "tr300", root.as_path()),
+            ("cargo-dist", "other", root.as_path()),
+        ] {
+            let handoff = paired_handoff_fixture(&bin);
+            let backup = handoff.backup.clone();
+            let contents = serde_json::json!({
+                "provider": {"source": provider}, "source": {"app_name": app}, "install_prefix": prefix
+            });
+            std::fs::write(&receipt, contents.to_string()).unwrap();
+            let result =
+                handoff.update_managed(&receipt, |_| panic!("unexpected installer launch"));
+            assert!(
+                matches!(result, Err(StrategyError::Preflight(ref message)) if !message.contains("restored"))
+            );
+            assert!(!backup.exists());
+            assert_eq!(std::fs::read(bin.join("tr300.exe")).unwrap(), b"old tr300");
+            assert_eq!(
+                std::fs::read(bin.join("report.exe")).unwrap(),
+                b"old report"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn managed_update_uses_the_wrapper_receipt_directory() {
+        const EXPECTED: &str = "TR300_TEST_EXPECTED_RECEIPT_ROOT";
+        if let Some(root) = std::env::var_os(EXPECTED) {
+            let path = std::path::Path::new(&root)
+                .join("tr300")
+                .join("tr300-receipt.json");
+            assert_eq!(cargo_dist_receipt_path().as_ref(), Some(&path));
+            return;
+        }
+        let fixture = tempfile::tempdir().unwrap();
+        let local = fixture.path().join("LocalAppData");
+        let xdg = fixture.path().join("custom config");
+        for (config, expected) in [(Some(&xdg), &xdg), (None, &local)] {
+            let mut test = std::process::Command::new(std::env::current_exe().unwrap());
+            test.args([
+                "--exact",
+                "update::tests::managed_update_uses_the_wrapper_receipt_directory",
+            ])
+            .env("LOCALAPPDATA", &local)
+            .env_remove("XDG_CONFIG_HOME")
+            .env(EXPECTED, expected);
+            if let Some(config) = config {
+                test.env("XDG_CONFIG_HOME", config);
+            }
+            let output = test.output().unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn update_rollback_reports_a_new_unproven_report_without_deleting_it() {
         let directory = tempfile::tempdir().unwrap();
         let original = directory.path().join("tr300.exe");
@@ -3951,6 +4078,9 @@ TeamIdentifier=M9D5379H93\n";
             .get_envs()
             .any(|(name, value)| name == "CARGO_DIST_FORCE_INSTALL_DIR"
                 && value == Some(prefix.as_os_str())));
+        assert!(command
+            .get_envs()
+            .any(|(name, value)| name == "TR300_INSTALL_DIR" && value.is_none()));
         assert!(windows_powershell_install_command(
             std::path::Path::new("powershell.exe"),
             script,

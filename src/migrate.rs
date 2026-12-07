@@ -535,12 +535,14 @@ fn cargo_rollback_error<const N: usize>(
 }
 
 #[cfg(any(windows, unix))]
-fn cargo_dist_receipt_path(opts: &MigrateOptions) -> Option<PathBuf> {
+pub(crate) fn cargo_dist_receipt_path(opts: &MigrateOptions) -> Option<PathBuf> {
     #[cfg(windows)]
     {
         let root = if let Some(profile) = &opts.user_profile {
             PathBuf::from(profile).join("AppData").join("Local")
-        } else if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
+        } else if let Some(xdg) =
+            std::env::var_os("XDG_CONFIG_HOME").filter(|path| !path.is_empty())
+        {
             PathBuf::from(xdg)
         } else {
             PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
@@ -566,21 +568,17 @@ fn receipt_matches_cargo_home(contents: &str, cargo_home: &Path) -> bool {
     let Ok(receipt) = serde_json::from_str::<serde_json::Value>(contents) else {
         return false;
     };
-    let source_matches = receipt
-        .pointer("/provider/source")
-        .and_then(serde_json::Value::as_str)
-        == Some("cargo-dist");
-    let app_matches = receipt
-        .pointer("/source/app_name")
-        .and_then(serde_json::Value::as_str)
-        == Some("tr300");
-    let Some(prefix) = receipt
-        .get("install_prefix")
-        .and_then(serde_json::Value::as_str)
-    else {
-        return false;
-    };
-    source_matches && app_matches && same_path(Path::new(prefix), cargo_home)
+    managed_receipt_prefix(&receipt).is_some_and(|prefix| same_path(Path::new(prefix), cargo_home))
+}
+
+#[cfg(any(windows, unix))]
+pub(crate) fn managed_receipt_prefix(receipt: &serde_json::Value) -> Option<&str> {
+    if receipt.pointer("/provider/source")?.as_str()? != "cargo-dist"
+        || receipt.pointer("/source/app_name")?.as_str()? != "tr300"
+    {
+        return None;
+    }
+    receipt.get("install_prefix")?.as_str()
 }
 
 #[cfg(any(windows, unix))]
