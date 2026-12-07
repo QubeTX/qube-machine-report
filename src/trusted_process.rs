@@ -570,7 +570,11 @@ mod tests {
             command
                 .env("PSModulePath", fixture.path())
                 .env("TR300_TEST_MODULE_MARKER", &marker);
-            let output = run_prepared_output(command, CommandTimeout::Slow).unwrap();
+            // A cold PowerShell host can take longer than a report probe on
+            // Windows ARM64. This test checks which module the host loads.
+            let timeout = CommandTimeout::Custom(std::time::Duration::from_secs(30));
+            let output = run_prepared_output(command, timeout)
+                .unwrap_or_else(|| panic!("{host} did not return module probe output"));
             assert!(
                 output.status.success(),
                 "{host}: {}",
