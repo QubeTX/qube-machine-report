@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use super::shared::{MARKER_END, MARKER_START};
 
 mod startup;
-use startup::profile_candidates;
+use startup::{profile_candidates, ProfileSyntax};
 
 /// Get the installation path for Unix systems
 pub fn install_path() -> PathBuf {
@@ -40,7 +40,7 @@ pub fn install() -> Result<()> {
     // tmux auto-attach, etc.).
     warn_if_report_already_defined(&home);
 
-    let modified_files = install_profiles(&home, &env::current_exe()?)?;
+    let modified_files = install_profiles(&profile_candidates(&home), &env::current_exe()?)?;
 
     println!("Modified shell profiles:");
     for file in &modified_files {
@@ -537,10 +537,13 @@ fn cleaned_profile_contents(content: &str) -> Result<Option<String>> {
     Ok((output != content).then_some(output))
 }
 
-fn prepare_profile_cleanup_for_home(home: &Path) -> Result<ProfileCleanupPlan> {
+fn prepare_profile_cleanup_for_candidates(
+    candidates: &[(PathBuf, ProfileSyntax, bool)],
+) -> Result<ProfileCleanupPlan> {
     let mut entries: Vec<ProfileCleanupEntry> = Vec::new();
     let mut missing_paths = Vec::new();
-    for (display_path, _, _) in profile_candidates(home) {
+    for (path, _, _) in candidates {
+        let display_path = path.clone();
         match fs::symlink_metadata(&display_path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 missing_paths.push(display_path);
@@ -583,7 +586,7 @@ fn prepare_profile_cleanup_for_home(home: &Path) -> Result<ProfileCleanupPlan> {
 fn prepare_profile_cleanup() -> Result<ProfileCleanupPlan> {
     let home =
         dirs::home_dir().ok_or_else(|| AppError::platform("Could not determine home directory"))?;
-    prepare_profile_cleanup_for_home(&home)
+    prepare_profile_cleanup_for_candidates(&profile_candidates(&home))
 }
 
 fn revalidate_profile_cleanup(plan: &ProfileCleanupPlan) -> Result<()> {
@@ -1108,12 +1111,14 @@ pub fn uninstall() -> Result<()> {
 /// Reuse the reversible profile transaction for existing files. Publish any
 /// new profiles with a no-clobber link and keep the staging handle alive
 /// until the full operation succeeds.
-fn install_profiles(home: &Path, executable: &Path) -> Result<Vec<String>> {
-    let candidates = profile_candidates(home);
-    let mut plan = prepare_profile_cleanup_for_home(home)?;
+fn install_profiles(
+    candidates: &[(PathBuf, ProfileSyntax, bool)],
+    executable: &Path,
+) -> Result<Vec<String>> {
+    let mut plan = prepare_profile_cleanup_for_candidates(candidates)?;
     let mut additions = Vec::new();
     let with_path = crate::update::cargo_dist_modify_path(executable);
-    for (path, shell, selected) in &candidates {
+    for (path, shell, selected) in candidates {
         if !selected {
             continue;
         }
@@ -1422,9 +1427,18 @@ pub fn remove_machine_startup() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_profile_cleanup_with, prepare_complete_uninstall_with,
-        prepare_profile_cleanup_for_home, remove_from_profile, MARKER_END, MARKER_START,
+        apply_profile_cleanup_with, prepare_complete_uninstall_with, remove_from_profile,
+        MARKER_END, MARKER_START,
     };
+    use std::path::{Path, PathBuf};
+
+    fn fixture_profiles(home: &Path) -> Vec<(PathBuf, super::ProfileSyntax, bool)> {
+        super::startup::profile_candidates_in(home, &home.join(".config"), home)
+    }
+
+    fn prepare_profile_cleanup_for_home(home: &Path) -> super::Result<super::ProfileCleanupPlan> {
+        super::prepare_profile_cleanup_for_candidates(&fixture_profiles(home))
+    }
 
     #[test]
     fn complete_uninstall_stops_when_current_executable_cannot_be_resolved() {
@@ -1447,12 +1461,16 @@ mod tests {
         std::fs::write(&profile, "export KEEP_ME=yes\n").unwrap();
 
         let binary = std::path::Path::new("/opt/tr300");
-        assert!(!super::install_profiles(dir.path(), binary)
-            .unwrap()
-            .is_empty());
-        assert!(super::install_profiles(dir.path(), binary)
-            .unwrap()
-            .is_empty());
+        assert!(
+            !super::install_profiles(&fixture_profiles(dir.path()), binary)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            super::install_profiles(&fixture_profiles(dir.path()), binary)
+                .unwrap()
+                .is_empty()
+        );
         let installed = std::fs::read_to_string(&profile).unwrap();
         assert_eq!(installed.matches(MARKER_START).count(), 1);
         assert_eq!(installed.matches(MARKER_END).count(), 1);

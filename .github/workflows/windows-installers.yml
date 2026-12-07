@@ -780,10 +780,12 @@ jobs:
           if len({job["id"] for job in jobs}) != len(jobs):
               raise SystemExit("duplicate CI jobs across pages")
           for name, conclusion in (("CI gate", "success"), ("Full CI qualification", "success"),
-                                   ("Documentation CI qualification", "skipped")):
+                                   ("Documentation CI qualification", "skipped"), ("Test (Windows ARM64)", "success")):
               matches = [job for job in jobs if job["name"] == name]
               if len(matches) != 1 or matches[0].get("status") != "completed" or matches[0].get("conclusion") != conclusion:
                   raise SystemExit("missing, ambiguous, or unqualified current CI job: " + name)
+              if name == "Test (Windows ARM64)" and matches[0].get("labels") != ["windows-11-arm"]:
+                  raise SystemExit("native Windows job ran on an unexpected runner")
           print("Exact current CI attempt has successful CI gate and Full CI qualification")
           PY
           # End full CI qualification proof.

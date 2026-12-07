@@ -2957,11 +2957,11 @@ fn read_install_source_marker(exe_path: &str) -> Option<InstallOrigin> {
 /// Determine how this binary was installed on Windows.
 ///
 /// Strategy:
-/// 1. Read the `HKCU\Software\TR300\InstallSource` marker and accept it only
-///    when its Global/Corporate scope matches the running executable. All four
-///    first-class installers write this marker on install.
-/// 2. If no marker, consult Add/Remove Programs and accept exactly one
-///    registration whose product family/scope matches the running path.
+/// 1. Consult Add/Remove Programs for one registration whose product family,
+///    scope and recorded destination match the running executable. Competing
+///    owners stop the update, even if an older per-account marker survives.
+/// 2. If there is no registration, accept a scoped delivery marker only at
+///    the exact Global or Corporate default executable path.
 /// 3. A `.cargo\bin` path is classified only as the broad historical
 ///    `CargoOrInstaller`; receipt/metadata detection later resolves the
 ///    precise channel.
@@ -3013,6 +3013,12 @@ fn detect_registered_installer(exe_path: &str) -> Result<Option<InstallOrigin>, 
 
     let global = is_global_install_path(exe_path);
     let running = std::path::Path::new(exe_path);
+    if !running
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("tr300.exe"))
+    {
+        return Ok(None);
+    }
     let corporate = is_corporate_install_path(exe_path)
         || crate::migrate::corporate_msi_owns_report(&running.with_file_name("report.exe"));
     if !global && !corporate {
@@ -3049,10 +3055,10 @@ fn detect_registered_installer(exe_path: &str) -> Result<Option<InstallOrigin>, 
                 let windows_installer: u32 = entry.get_value("WindowsInstaller").unwrap_or(0);
                 if !install_location.is_empty() {
                     let registered_bin = std::path::Path::new(&install_location).join("bin");
-                    if !running.parent().is_some_and(|bin| {
-                        bin.as_os_str()
-                            .eq_ignore_ascii_case(registered_bin.as_os_str())
-                    }) {
+                    if !running
+                        .parent()
+                        .is_some_and(|bin| crate::migrate::same_path(bin, &registered_bin))
+                    {
                         continue;
                     }
                 }

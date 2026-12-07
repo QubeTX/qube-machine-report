@@ -162,12 +162,16 @@ jobs:
                   raise SystemExit(f"stale or mismatched CI marker: {name}")
               if any(type(job.get(k)) is not int for k in ("run_id", "run_attempt")):
                   raise SystemExit(f"malformed CI marker identifiers: {name}")
+              if name == "Test (Windows ARM64)" and job.get("labels") != ["windows-11-arm"]:
+                  raise SystemExit("native Windows job ran on an unexpected runner")
               return job.get("conclusion")
           if conclusion("CI gate") != "success":
               raise SystemExit("the stable CI gate did not pass")
           full = conclusion("Full CI qualification")
           docs = conclusion("Documentation CI qualification")
           if (full, docs) == ("success", "skipped"):
+              if conclusion("Test (Windows ARM64)") != "success":
+                  raise SystemExit("native Windows ARM64 CI did not pass")
               print("full")
           elif (full, docs) == ("skipped", "success"):
               print("docs")

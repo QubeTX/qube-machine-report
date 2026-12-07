@@ -2227,10 +2227,10 @@ tail = sys.argv[1].split("/actions/runs/", 1)[1]
 run_id, _, attempt, _ = tail.split("/", 3)
 path = os.environ.get("MOCK_CI_RUNS_AFTER") or os.environ["MOCK_CI_RUNS_JSON"]
 run = next(run for run in json.loads(Path(path).read_text())["workflow_runs"] if run["id"] == int(run_id))
-jobs = [{"id": index, "name": name, "status": "completed", "conclusion": conclusion,
+jobs = [{"id": index, "name": name, "status": "completed", "conclusion": conclusion, "labels": ["windows-11-arm"] if name == "Test (Windows ARM64)" else [],
          "run_id": int(run_id), "run_attempt": int(attempt), "head_sha": run["head_sha"]}
         for index, (name, conclusion) in enumerate((("CI gate", "success"), ("Full CI qualification", "success"),
-                                 ("Documentation CI qualification", "skipped")), start=1)]
+                                 ("Documentation CI qualification", "skipped"), ("Test (Windows ARM64)", "success")), start=1)]
 print(json.dumps([{"total_count": len(jobs), "jobs": jobs}]))
 CI_JOBS_PY
         fi
@@ -4505,10 +4505,10 @@ def write_macos_publisher_gh(bin_dir: Path) -> None:
                     raise SystemExit(98)
                 run_id = endpoint.split("/actions/runs/", 1)[1].split("/", 1)[0]
                 run = config["runs"][run_id]
-                jobs = [{"id": index, "name": name, "status": "completed", "conclusion": conclusion,
+                jobs = [{"id": index, "name": name, "status": "completed", "conclusion": conclusion, "labels": ["windows-11-arm"] if name == "Test (Windows ARM64)" else [],
                          "run_id": run["id"], "run_attempt": run["run_attempt"], "head_sha": run["head_sha"]}
                         for index, (name, conclusion) in enumerate((("CI gate", "success"), ("Full CI qualification", "success"),
-                                                 ("Documentation CI qualification", "skipped")), start=1)]
+                                                 ("Documentation CI qualification", "skipped"), ("Test (Windows ARM64)", "success")), start=1)]
                 write_json([{"total_count": len(jobs), "jobs": jobs}])
             elif endpoint.startswith(f"{repository_prefix}/actions/runs/") and endpoint.endswith("/artifacts?per_page=100"):
                 run_id = endpoint.split("/actions/runs/", 1)[1].split("/", 1)[0]
@@ -5325,7 +5325,7 @@ def run_full_ci_qualification_fixtures(
     run["run_attempt"] = 2
 
     def job(name: str, conclusion: str = "success") -> dict[str, object]:
-        job_id = {"CI gate": 1, "Full CI qualification": 2, "Documentation CI qualification": 3}[name]
+        job_id = {"CI gate": 1, "Full CI qualification": 2, "Documentation CI qualification": 3, "Test (Windows ARM64)": 4}[name]
         return {"id": job_id, "name": name, "status": "completed", "conclusion": conclusion,
                 "run_id": 777, "run_attempt": 2, "head_sha": TRUSTED_SHA}
 
@@ -5333,7 +5333,7 @@ def run_full_ci_qualification_fixtures(
         "valid-second-page", "missing-gate", "missing-full", "skipped-gate",
         "skipped-full", "failed-full", "cancelled-full", "pending-full",
         "duplicate-full", "wrong-run", "wrong-attempt", "wrong-sha",
-        "docs-only", "malformed-pages", "changed-run-attempt", "changed-run-result",
+        "docs-only", "missing-arm", "wrong-arm-host", "arm-failed", "malformed-pages", "changed-run-attempt", "changed-run-result",
         "wrong-run-source", "wrong-run-workflow", "wrong-run-repository",
         "incomplete-pages", "malformed-job", "duplicate-job-id", "both-modes",
         "missing-docs-marker", "duplicate-docs-marker",
@@ -5373,7 +5373,8 @@ def run_full_ci_qualification_fixtures(
                 before, after = json.loads(json.dumps(run)), json.loads(json.dumps(run))
                 gate, full = job("CI gate"), job("Full CI qualification")
                 docs = job("Documentation CI qualification", "skipped")
-                pages: object = [{"jobs": [gate]}, {"jobs": [full, docs]}]
+                arm = {**job("Test (Windows ARM64)"), "labels": ["windows-11-arm"]}
+                pages: object = [{"jobs": [gate]}, {"jobs": [full, docs, arm]}]
                 if mutation == "missing-gate":
                     pages[0]["jobs"] = []
                 elif mutation == "missing-full":
@@ -5396,6 +5397,12 @@ def run_full_ci_qualification_fixtures(
                     docs["conclusion"] = "success"
                 elif mutation == "both-modes":
                     docs["conclusion"] = "success"
+                elif mutation == "missing-arm":
+                    pages[1]["jobs"].remove(arm)
+                elif mutation == "wrong-arm-host":
+                    arm["labels"] = ["windows-latest"]
+                elif mutation == "arm-failed":
+                    arm["conclusion"] = "failure"
                 elif mutation == "missing-docs-marker":
                     pages[1]["jobs"].remove(docs)
                 elif mutation == "duplicate-docs-marker":
@@ -8430,29 +8437,33 @@ def run_crates_ci_mode_fixtures(workflow: str) -> None:
     base_jobs = [{"name": name, "status": "completed", "conclusion": conclusion,
                   "run_id": 444444, "run_attempt": 2, "head_sha": TRUSTED_SHA}
                  for name, conclusion in (("CI gate", "success"), ("Full CI qualification", "success"),
-                                          ("Documentation CI qualification", "skipped"))]
+                                          ("Documentation CI qualification", "skipped"), ("Test (Windows ARM64)", "success"))]
+    base_jobs[-1]["labels"] = ["windows-11-arm"]
     for identifier, job in enumerate(base_jobs, start=1):
         job["id"] = identifier
     cases: list[tuple[str, object, object, str | None]] = []
-    cases.append(("full", run, [{"total_count": 3, "jobs": base_jobs}], "full"))
+    cases.append(("full", run, [{"total_count": 4, "jobs": base_jobs}], "full"))
     docs = json.loads(json.dumps(base_jobs))
     docs[1]["conclusion"], docs[2]["conclusion"] = "skipped", "success"
-    cases.append(("docs", run, [{"total_count": 3, "jobs": docs}], "docs"))
+    cases.append(("docs", run, [{"total_count": 3, "jobs": docs[:3]}], "docs"))
     for field, value in (("run_attempt", 1), ("run_id", 777777), ("head_sha", "e" * 40), ("status", "in_progress")):
         jobs = json.loads(json.dumps(base_jobs))
         jobs[1][field] = value
-        cases.append((f"wrong marker {field}", run, [{"total_count": 3, "jobs": jobs}], None))
+        cases.append((f"wrong marker {field}", run, [{"total_count": 4, "jobs": jobs}], None))
     for label, jobs in (("both success", base_jobs[:2] + [{**base_jobs[2], "conclusion": "success"}]),
                         ("both skipped", [base_jobs[0], {**base_jobs[1], "conclusion": "skipped"}, base_jobs[2]]),
+                        ("missing arm", base_jobs[:3]),
+                        ("skipped arm", [*base_jobs[:3], {**base_jobs[3], "conclusion": "skipped"}]),
+                        ("wrong arm host", [*base_jobs[:3], {**base_jobs[3], "labels": ["windows-latest"]}]),
                         ("duplicate gate", base_jobs + [base_jobs[0]]),
                         ("missing gate", base_jobs[1:]),
                         ("failed gate", [{**base_jobs[0], "conclusion": "failure"}, *base_jobs[1:]])):
         cases.append((label, run, [{"total_count": len(jobs), "jobs": jobs}], None))
     cases.extend([
-        ("partial pagination", run, [{"total_count": 4, "jobs": base_jobs}], None),
+        ("partial pagination", run, [{"total_count": 5, "jobs": base_jobs}], None),
         ("malformed pages", run, {"jobs": base_jobs}, None),
-        ("later run attempt", {**run, "run_attempt": 3}, [{"total_count": 3, "jobs": base_jobs}], None),
-        ("foreign run", {**run, "head_repository": {"full_name": "other/repo"}}, [{"total_count": 3, "jobs": base_jobs}], None),
+        ("later run attempt", {**run, "run_attempt": 3}, [{"total_count": 4, "jobs": base_jobs}], None),
+        ("foreign run", {**run, "head_repository": {"full_name": "other/repo"}}, [{"total_count": 4, "jobs": base_jobs}], None),
     ])
     with tempfile.TemporaryDirectory(prefix="tr300-ci-mode-") as temporary:
         run_path, jobs_path = Path(temporary) / "run.json", Path(temporary) / "jobs.json"

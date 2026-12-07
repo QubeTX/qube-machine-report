@@ -29,6 +29,14 @@ pub(super) fn profile_candidates(home: &Path) -> Vec<(PathBuf, ProfileSyntax, bo
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .unwrap_or_else(|| home.to_owned());
+    profile_candidates_in(home, &config, &zdir)
+}
+
+pub(super) fn profile_candidates_in(
+    home: &Path,
+    config: &Path,
+    zdir: &Path,
+) -> Vec<(PathBuf, ProfileSyntax, bool)> {
     let pwsh = config.join("powershell/profile.ps1");
     let signed = signed_user_profile(&pwsh);
     let mut paths = vec![

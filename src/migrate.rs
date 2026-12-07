@@ -221,7 +221,7 @@ fn resolve_cargo_bin_dir(opts: &MigrateOptions) -> Option<PathBuf> {
 /// compared case-insensitively for the drive-letter and ordinary
 /// case-insensitive-volume contract used by the supported installers.
 #[cfg(windows)]
-fn same_path(left: &Path, right: &Path) -> bool {
+pub(crate) fn same_path(left: &Path, right: &Path) -> bool {
     let left = left.canonicalize().unwrap_or_else(|_| left.to_path_buf());
     let right = right.canonicalize().unwrap_or_else(|_| right.to_path_buf());
     let left = left.to_string_lossy();
