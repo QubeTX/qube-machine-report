@@ -1733,7 +1733,7 @@ dependencies = [
 
 [[package]]
 name = "tr300"
-version = "5.4.0"
+version = "5.4.1"
 dependencies = [
  "assert_cmd",
  "chrono",

@@ -5,9 +5,9 @@
 > `docs/architecture-decisions.md`.
 
 **Last updated:** 2026-12-07
-**Complete public GitHub distribution / crates.io / working manifest:** 5.3.0 / 5.3.0 / 5.4.0
+**Complete public GitHub distribution / crates.io / working manifest:** 5.3.0 / 5.4.0 / 5.4.1
 
-TR-300 **5.3.0** is the current public GitHub release and unyanked crate. The public distribution contains 34 verified assets. [5.3.0 publication record](docs/agents/handoff/2026-12-01-v5.3.0-settings-arrow-keys.md) The preceding [5.2.0 release](docs/agents/handoff/2026-12-01-v5.2.0-interactive-settings.md) introduced the interactive terminal settings screen.
+TR-300 **5.3.0** is the current public GitHub release. Crates.io has **5.4.0**. Its GitHub draft remains private after verification found an x64 installer dependency. The public distribution contains 34 verified assets. [5.3.0 publication record](docs/agents/handoff/2026-12-01-v5.3.0-settings-arrow-keys.md) The preceding [5.2.0 release](docs/agents/handoff/2026-12-01-v5.2.0-interactive-settings.md) introduced the interactive terminal settings screen.
 
 Historical security release: immutable `v4.4.4` at
 `9f5110a3e8665f5fa2eb2e1744778c8025dc241f`. Public release `441625880`

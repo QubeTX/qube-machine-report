@@ -7,7 +7,11 @@ as passed.
 
 ## Per-version verification log
 
-### v5.4.0 — GPU reporting and Windows ARM64 (2026-12-07, candidate)
+### v5.4.1 — Standalone Windows installer payloads (2026-12-07, candidate)
+
+Each Windows installer must contain the same two commands as the portable ZIP for its architecture. Read-only extraction of the private 5.4.0 x64 Global MSI exposed the runtime dependency that prompted this correction. See the [5.4.0 verification record](docs/agents/handoff/2026-12-07-v5.4.0-gpu-and-windows-arm64.md).
+
+### v5.4.0 — GPU reporting and Windows ARM64 (2026-12-07, crate and private GitHub draft)
 
 On the hybrid Windows x64 workstation, the detailed command sampled the Intel Arc and GeForce RTX 4070 Laptop individually. A measured Intel idle counter remained zero while its missing temperature stayed null. The NVIDIA driver supplied temperature, activity, VRAM, clock and power readings. Across 12 alternating runs each, median interactive startup took 314.2 ms on 5.3.0 and 317.7 ms on the candidate. Fast JSON medians were 224.4 and 227.6 ms. Four full JSON runs per version gave medians of 2468.7 and 2178.6 ms. These are single-machine timings.
 
