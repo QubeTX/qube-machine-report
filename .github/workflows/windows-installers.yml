@@ -1,4 +1,4 @@
-# Windows Installers — Corporate MSI + Global/Corporate EXE installers.
+# Windows Installers for x64 and ARM64, Global and Corporate MSI and EXE.
 #
 # Triggered after cargo-dist's release.yml creates the private 24-asset draft.
 # Uses `workflow_run` (not `release: published`) because visibility is withheld
@@ -69,6 +69,7 @@ jobs:
       actions: read
       contents: write
     outputs:
+      x64_archive_digest: ${{ steps.release.outputs.x64_archive_digest }}
       arm_archive_digest: ${{ steps.release.outputs.arm_archive_digest }}
       tag: ${{ steps.release.outputs.tag }}
       version: ${{ steps.release.outputs.version }}
@@ -254,18 +255,25 @@ jobs:
             done
             return 1
           }
-          for sentinel in dist-manifest.json tr300-aarch64-pc-windows-msvc.zip; do
+          for sentinel in dist-manifest.json tr300-aarch64-pc-windows-msvc.zip tr300-x86_64-pc-windows-msvc.zip; do
             has_release_asset "$sentinel" || {
               echo "upstream cargo-dist release is incomplete; missing asset: $sentinel" >&2
               exit 65
             }
           done
-          arm_archive_digest=$(jq -er '
-            [.assets[] | select(.name == "tr300-aarch64-pc-windows-msvc.zip" and .size > 0)] |
-            if length == 1 then .[0].digest else error("ambiguous ARM archive") end
-          ' "$RUNNER_TEMP/windows-private-release.json")
-          [[ "$arm_archive_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          echo "arm_archive_digest=$arm_archive_digest" >> "$GITHUB_OUTPUT"
+          archive_digest() {
+            local name=$1 digest
+            digest=$(jq -er --arg name "$name" '
+              [.assets[] | select(.name == $name)] |
+              if length == 1 and (.[0].size > 0) then .[0].digest else error("missing or ambiguous Windows ZIP") end
+            ' "$RUNNER_TEMP/windows-private-release.json") || return 1
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
+            printf '%s' "$digest"
+          }
+          x64_digest=$(archive_digest tr300-x86_64-pc-windows-msvc.zip)
+          arm_digest=$(archive_digest tr300-aarch64-pc-windows-msvc.zip)
+          echo "x64_archive_digest=$x64_digest" >> "$GITHUB_OUTPUT"
+          echo "arm_archive_digest=$arm_digest" >> "$GITHUB_OUTPUT"
           release_run_attempt=$(validate_release_run \
             "$release_run_id" "$tag" "$source_sha" "$expected_attempt")
 
@@ -305,17 +313,13 @@ jobs:
           RELEASE_VERSION: ${{ needs.resolve-release.outputs.version }}
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'upstream-arm64/tr300-aarch64-pc-windows-msvc.zip'
-          if ("sha256:$((Get-FileHash -LiteralPath $archive).Hash)" -ne $env:EXPECTED_DIGEST) {
-            throw 'Upstream ARM64 archive differs from the exact private draft'
-          }
           $expanded = Join-Path $env:RUNNER_TEMP 'arm64-commands'
-          Expand-Archive -LiteralPath $archive -DestinationPath $expanded
-          $commands = @(Get-ChildItem -LiteralPath $expanded -Recurse -File -Filter tr300.exe)
-          if ($commands.Count -ne 1) { throw 'Missing or ambiguous canonical binary' }
+          python -I scripts/stage-windows-release-commands.py $archive $env:EXPECTED_DIGEST $expanded
+          if ($LASTEXITCODE -ne 0) { throw 'ARM64 archive staging failed' }
           rustup target add aarch64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { throw "Cannot install the pinned native Rust target" }
-          ./scripts/build-windows-arm64-installers.ps1 -BinaryDirectory $commands[0].DirectoryName -OutputDirectory "$env:RUNNER_TEMP/native-arm64" -Version $env:RELEASE_VERSION
-          ./scripts/verify-windows-arm64-installers.ps1 -BinaryDirectory $commands[0].DirectoryName -InstallerDirectory "$env:RUNNER_TEMP/native-arm64" -Version $env:RELEASE_VERSION
+          ./scripts/build-windows-arm64-installers.ps1 -BinaryDirectory $expanded -OutputDirectory "$env:RUNNER_TEMP/native-arm64" -Version $env:RELEASE_VERSION
+          ./scripts/verify-windows-installers.ps1 -Architecture arm64 -BinaryDirectory $expanded -InstallerDirectory "$env:RUNNER_TEMP/native-arm64" -Version $env:RELEASE_VERSION
       - id: upload
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -335,6 +339,7 @@ jobs:
     runs-on: windows-2022
     permissions:
       contents: read
+      actions: read
     outputs:
       artifact_id: ${{ steps.windows-upload.outputs.artifact-id }}
       artifact_digest: ${{ steps.windows-upload.outputs.artifact-digest }}
@@ -350,30 +355,22 @@ jobs:
           ref: ${{ needs.resolve-release.outputs.source_sha }}
           persist-credentials: false
 
-      # rust-toolchain.toml at repo root pins channel=1.95 + rustfmt + clippy.
-      # dtolnay/rust-toolchain@stable honors this file (channel pin wins over
-      # the action's "stable" arg), so cargo-wix + Inno Setup get a Rust
-      # version that matches the repo MSRV.
-      - name: Set up Rust toolchain
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+      - name: Download the tagged x64 release archive
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: artifacts-build-local-x86_64-pc-windows-msvc
+          run-id: ${{ needs.resolve-release.outputs.release_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/upstream-x64
 
-      - name: Build and verify both release commands
+      - name: Stage the exact x64 command pair for WiX and Inno
         shell: pwsh
+        env:
+          EXPECTED_DIGEST: ${{ needs.resolve-release.outputs.x64_archive_digest }}
         run: |
-          cargo build --release --locked
-          if ($LASTEXITCODE -ne 0) { throw 'release build failed' }
-          foreach ($path in @('target\release\tr300.exe', 'target\release\report.exe')) {
-            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-              throw "release command is missing: $path"
-            }
-          }
-          if ((& target\release\report.exe --version).Trim() -ne "tr300 ${{ needs.resolve-release.outputs.version }}") {
-            throw 'report command version mismatch'
-          }
-          (& target\release\report.exe --fast --json | ConvertFrom-Json) | Out-Null
-          & target\release\report.exe --help | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw 'report help failed' }
-          $global:LASTEXITCODE = 0
+          $archive = Join-Path $env:RUNNER_TEMP 'upstream-x64/tr300-x86_64-pc-windows-msvc.zip'
+          python -I scripts/stage-windows-release-commands.py $archive $env:EXPECTED_DIGEST target/release
+          if ($LASTEXITCODE -ne 0) { throw 'x64 archive staging failed' }
 
       - name: Build both x64 MSI editions via candle and light
         env:
@@ -464,6 +461,27 @@ jobs:
             [IO.File]::WriteAllText("$payload.sha256", "$hash *$($item.Name)")
           }
           if (@(Get-ChildItem -LiteralPath $artifactDirectory -Force).Count -ne 16) { throw 'Incomplete installer set' }
+
+      - name: Verify the x64 installers against the release archive
+        env:
+          EXPECTED_DIGEST: ${{ needs.resolve-release.outputs.x64_archive_digest }}
+          RELEASE_VERSION: ${{ needs.resolve-release.outputs.version }}
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'upstream-x64/tr300-x86_64-pc-windows-msvc.zip'
+          $reference = Join-Path $env:RUNNER_TEMP 'x64-reference'
+          python -I scripts/stage-windows-release-commands.py $archive $env:EXPECTED_DIGEST $reference
+          if ($LASTEXITCODE -ne 0) { throw 'x64 reference staging failed' }
+          ./scripts/verify-windows-installers.ps1 -Architecture x64 -BinaryDirectory $reference -InstallerDirectory "$env:RUNNER_TEMP/windows-release-assets" -Version $env:RELEASE_VERSION
+          foreach ($name in 'tr300.exe','report.exe') {
+            $command = Join-Path $reference $name
+            if ((& $command --version) -cne "tr300 $env:RELEASE_VERSION" -or $LASTEXITCODE -ne 0) { throw "$name version mismatch" }
+          }
+          $report = Join-Path $reference 'report.exe'
+          & $report --fast --json | ConvertFrom-Json | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'report JSON failed' }
+          & $report --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'report help failed' }
 
       - name: Upload the fixed internal Windows release artifact
         id: windows-upload
@@ -808,7 +826,7 @@ jobs:
             done
             return 1
           }
-          for sentinel in dist-manifest.json tr300-aarch64-pc-windows-msvc.zip; do
+          for sentinel in dist-manifest.json tr300-aarch64-pc-windows-msvc.zip tr300-x86_64-pc-windows-msvc.zip; do
             has_existing_asset "$sentinel" || {
               echo "upstream release lost required asset: $sentinel" >&2
               exit 65

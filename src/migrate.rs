@@ -780,11 +780,43 @@ fn native_installer_owns_report(binary: &Path, report: &Path) -> bool {
 pub(crate) fn corporate_msi_owns_report(report: &Path) -> bool {
     // Corporate permits a custom destination. The MSI service binds this
     // permanent component to a specific product and absolute report.exe.
-    msi_component_matches(
-        "{93F465CB-7F66-4930-A773-FDA017E8FD64}",
-        "{2EB04231-F655-42C0-863E-D5ED46E6C41B}",
-        report,
-    )
+    msi_component_matches(CORPORATE_MSI_UPGRADE, CORPORATE_REPORT_COMPONENT, report)
+}
+
+#[cfg(windows)]
+pub(crate) const CORPORATE_MSI_UPGRADE: &str = "{93F465CB-7F66-4930-A773-FDA017E8FD64}";
+#[cfg(windows)]
+const CORPORATE_REPORT_COMPONENT: &str = "{2EB04231-F655-42C0-863E-D5ED46E6C41B}";
+
+#[cfg(windows)]
+pub(crate) fn corporate_product_owns_report(product: &str, report: &Path) -> bool {
+    product_component_matches(product, CORPORATE_REPORT_COMPONENT, report)
+}
+
+/// Product codes registered with Windows Installer for this upgrade family.
+#[cfg(windows)]
+pub(crate) fn msi_related_products(upgrade_code: &str) -> Result<Vec<String>, ()> {
+    #[link(name = "msi")]
+    extern "system" {
+        fn MsiEnumRelatedProductsW(
+            upgrade: *const u16,
+            reserved: u32,
+            index: u32,
+            product: *mut u16,
+        ) -> u32;
+    }
+    let mut products = Vec::new();
+    let upgrade: Vec<u16> = upgrade_code.encode_utf16().chain(Some(0)).collect();
+    for index in 0..64 {
+        let mut product = [0; 39];
+        // SAFETY: The input is NUL-terminated and the output holds a full GUID.
+        match unsafe { MsiEnumRelatedProductsW(upgrade.as_ptr(), 0, index, product.as_mut_ptr()) } {
+            0 => products.push(String::from_utf16(&product[..38]).map_err(|_| ())?),
+            259 => return Ok(products), // ERROR_NO_MORE_ITEMS
+            _ => return Err(()),
+        }
+    }
+    Err(())
 }
 
 #[cfg(windows)]
@@ -798,14 +830,17 @@ fn version_owns_report(version: &str) -> bool {
 
 #[cfg(windows)]
 fn msi_component_matches(upgrade_code: &str, component_code: &str, expected: &Path) -> bool {
+    msi_related_products(upgrade_code).is_ok_and(|products| {
+        products
+            .iter()
+            .any(|p| product_component_matches(p, component_code, expected))
+    })
+}
+
+#[cfg(windows)]
+fn product_component_matches(product: &str, component_code: &str, expected: &Path) -> bool {
     #[link(name = "msi")]
     extern "system" {
-        fn MsiEnumRelatedProductsW(
-            upgrade: *const u16,
-            reserved: u32,
-            index: u32,
-            product: *mut u16,
-        ) -> u32;
         fn MsiGetComponentPathW(
             product: *const u16,
             component: *const u16,
@@ -813,35 +848,23 @@ fn msi_component_matches(upgrade_code: &str, component_code: &str, expected: &Pa
             count: *mut u32,
         ) -> i32;
     }
-    let upgrade: Vec<u16> = upgrade_code.encode_utf16().chain(Some(0)).collect();
     let component: Vec<u16> = component_code.encode_utf16().chain(Some(0)).collect();
-    for index in 0..64 {
-        let mut product = [0u16; 39];
-        // SAFETY: input strings are NUL-terminated and the product GUID output
-        // has the documented 39 UTF-16 code units; MSI retains no pointers.
-        let result =
-            unsafe { MsiEnumRelatedProductsW(upgrade.as_ptr(), 0, index, product.as_mut_ptr()) };
-        if result != 0 {
-            return false;
-        }
-        let mut path = vec![0u16; 32768];
-        let mut count = path.len() as u32;
-        // SAFETY: GUID inputs are terminated; count describes the mutable
-        // buffer's full capacity. Only LOCAL with in-bounds output is used.
-        let state = unsafe {
-            MsiGetComponentPathW(
-                product.as_ptr(),
-                component.as_ptr(),
-                path.as_mut_ptr(),
-                &mut count,
-            )
-        };
-        if state == 3 && (count as usize) < path.len() {
-            let installed = PathBuf::from(String::from_utf16_lossy(&path[..count as usize]));
-            if same_path(&installed, expected) {
-                return true;
-            }
-        }
+    let product: Vec<u16> = product.encode_utf16().chain(Some(0)).collect();
+    let mut path = vec![0u16; 32768];
+    let mut count = path.len() as u32;
+    // SAFETY: GUID inputs are terminated; count describes the mutable
+    // buffer's full capacity. Only LOCAL with in-bounds output is used.
+    let state = unsafe {
+        MsiGetComponentPathW(
+            product.as_ptr(),
+            component.as_ptr(),
+            path.as_mut_ptr(),
+            &mut count,
+        )
+    };
+    if state == 3 && (count as usize) < path.len() {
+        let installed = PathBuf::from(String::from_utf16_lossy(&path[..count as usize]));
+        return same_path(&installed, expected);
     }
     false
 }

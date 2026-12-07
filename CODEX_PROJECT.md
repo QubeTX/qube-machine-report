@@ -1,6 +1,6 @@
 # CODEX_PROJECT.md
 
-## 5.4.0 candidate
+## 5.4.1 candidate
 
 The working release adds `gpu` to both commands and a seventh portable target, Windows ARM64. The Windows producer builds both editions in MSI and setup EXE formats for each architecture. The protected publication sequence requires 24 initial assets, 40 after Windows assembly, and 44 after native macOS acceptance.
 
@@ -72,7 +72,7 @@ v4.4.2 draft `441328198`. None is reused or made public by this record.
 ## Current Status
 
 - Cargo package / canonical binary / library import: `tr300`; packaged full alias: `report`.
-- TR-300 **5.3.0** is the current public GitHub release and unyanked crate. The public distribution contains 34 verified assets. [5.3.0 publication record](docs/agents/handoff/2026-12-01-v5.3.0-settings-arrow-keys.md)
+- TR-300 **5.3.0** is the current public GitHub release. Crates.io has **5.4.0**. Its GitHub draft remains private after verification found an x64 installer dependency. The public distribution contains 34 verified assets. [5.3.0 publication record](docs/agents/handoff/2026-12-01-v5.3.0-settings-arrow-keys.md)
 - Historical security release: **4.4.4**, immutable
   source/tag `9f5110a3e8665f5fa2eb2e1744778c8025dc241f`. Release `441625880`
   published at `2026-11-11T12:29:18Z` with exactly 34 audited nonempty assets.
@@ -381,7 +381,7 @@ qualification can authorize new crate/tag/native publication. Docs, skills,
 and infrastructure do not automatically bump the version; the numbered
 sequence below applies when new published package or artifact bytes are needed.
 
-1. Preserve `5.3.0` as the current complete GitHub/crates release, keep
+1. Preserve `5.3.0` as the last complete GitHub distribution, keep
    v5.2.0 as its preceding complete baseline, and preserve failed
    v4.4.1/v4.4.2/v4.4.3 tags plus their historical private drafts. Preserve
    `v4.3.0` through `v4.3.11` as immutable failed GitHub-distribution tags. The

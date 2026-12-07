@@ -412,7 +412,7 @@ Finally, require the chained **public** Windows updater smoke and the published
 Linux/macOS smoke gates. Public discovery and homepage/final closure occur only
 after this post-public evidence.
 
-The published GitHub release has **44 assets starting with v5.4.0**.
+The published GitHub release has **44 assets starting with v5.4.1**.
 
 - Seven platform archives and seven checksum sidecars
 - The source archive and its checksum sidecar

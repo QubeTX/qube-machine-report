@@ -11,6 +11,13 @@ file is the user-facing summary.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.4.1] - 2026-12-07
+
+### Fixed
+
+- Windows installers include everything the two TR-300 commands need to start on a clean PC. This also applies to Windows on Arm.
+- If you choose a custom folder for a Corporate installation on Windows on Arm, TR-300 can find that installation again when you run `tr300 update`.
+
 ## [5.4.0] - 2026-12-07
 
 ### Added

@@ -148,6 +148,7 @@ WINDOWS_RELEASE_ASSETS = tuple(
 WINDOWS_UPSTREAM_SENTINELS = (
     "dist-manifest.json",
     "tr300-aarch64-pc-windows-msvc.zip",
+    "tr300-x86_64-pc-windows-msvc.zip",
 )
 MACOS_RELEASE_PAYLOADS = (
     "tr300-universal-apple-darwin.pkg",
@@ -2309,8 +2310,10 @@ CI_RUN_PY
             [[ -n "$asset_name" ]] || continue
             asset_index=$((asset_index + 1))
             [[ $asset_index -eq 1 ]] || printf ','
+            asset_digest_value=0
+            [[ "$asset_name" != "tr300-x86_64-pc-windows-msvc.zip" ]] || asset_digest_value=1
             printf '{"id":%s,"name":"%s","size":1,"digest":"sha256:%064d"}' \
-                "$((900000 + asset_index))" "$asset_name" 0
+                "$((900000 + asset_index))" "$asset_name" "$asset_digest_value"
         done <<< "${MOCK_CURRENT_ASSETS:-}"
         while ((asset_index < asset_count)); do
             asset_index=$((asset_index + 1))
@@ -2829,9 +2832,9 @@ elif (
                     release.get("prerelease"),
                 )
             ))
-elif 'error("ambiguous ARM archive")' in normalized:
-    records = [a for a in data["assets"] if a["name"] == "tr300-aarch64-pc-windows-msvc.zip" and a["size"] > 0]
-    if len(records) != 1: raise SystemExit(5)
+elif 'error("missing or ambiguous Windows ZIP")' in normalized:
+    records = [a for a in data["assets"] if a["name"] == variables["name"]]
+    if len(records) != 1 or records[0]["size"] <= 0: raise SystemExit(5)
     emit(records[0]["digest"])
 elif ".id == $id and .tag_name == $tag" in normalized:
     condition = (
@@ -5616,6 +5619,7 @@ def check_actual_resolvers(
         "release_run_id": RELEASE_RUN_ID,
         "release_run_attempt": RELEASE_RUN_ATTEMPT,
         "arm_archive_digest": "sha256:" + "0" * 64,
+        "x64_archive_digest": "sha256:" + "0" * 63 + "1",
     }
     windows_cases = [
         ("lightweight automatic", {}, True, windows_outputs),
@@ -5640,6 +5644,8 @@ def check_actual_resolvers(
             True,
             windows_outputs,
         ),
+        ("missing x64 ZIP", {"MOCK_CURRENT_ASSETS": "\n".join(WINDOWS_UPSTREAM_SENTINELS[:-1])}, False, None),
+        ("duplicate x64 ZIP", {"MOCK_CURRENT_ASSETS": "\n".join((*WINDOWS_UPSTREAM_SENTINELS, WINDOWS_UPSTREAM_SENTINELS[-1]))}, False, None),
         ("fork automatic", {"UPSTREAM_REPOSITORY": "attacker/fork"}, False, None),
         ("pull request automatic", {"UPSTREAM_EVENT": "pull_request"}, False, None),
         ("failed upstream", {"UPSTREAM_CONCLUSION": "failure"}, False, None),
@@ -6467,6 +6473,18 @@ def check_windows_validation_provenance(workflow: str) -> None:
     managed = extract_job(workflow, "managed-cli-choice", label)
     fresh_format = extract_job(workflow, "fresh-format-choice", label)
 
+    installed_pair = extract_unique_named_step(channels, "Match both installed x64 commands to the frozen release ZIP", label)
+    for bound in (
+        "if: startsWith(matrix.kind, 'msi-') || startsWith(matrix.kind, 'exe-')",
+        "candidate/tr300-x86_64-pc-windows-msvc.zip",
+        '$expected[0].digest -cne "sha256:$digest"',
+        "foreach ($name in 'tr300.exe', 'report.exe')",
+        "[Security.Cryptography.SHA256]::HashData($stream)",
+        "Get-FileHash -LiteralPath $installed -Algorithm SHA256",
+        "if ($actual -ne $wanted) { throw",
+    ):
+        require(installed_pair, bound, f"{label} native x64 installed-byte verification")
+
     # GitHub omits draft releases from callers without push access. Keep this
     # tiny model executable so fixtures cannot silently assume that a
     # read-scoped GITHUB_TOKEN sees private candidates.
@@ -6765,6 +6783,38 @@ def check_windows_validation_provenance(workflow: str) -> None:
             )
 
 
+def check_windows_archive_staging() -> None:
+    helper = ROOT / "scripts" / "stage-windows-release-commands.py"
+    commands = {"tr300.exe": b"canonical command", "report.exe": b"adjacent command"}
+    files = {**commands, "README.md": b"readme", "CHANGELOG.md": b"changes", "LICENSE": b"license"}
+    for case in ("valid", "changed-digest", "missing-alias", "unexpected-file", "nested-command", "symlink"):
+        with tempfile.TemporaryDirectory(prefix="tr300-windows-zip-") as temp:
+            root = Path(temp)
+            archive = root / "input.zip"
+            contents = files.copy()
+            if case == "missing-alias":
+                del contents["report.exe"]
+            elif case == "unexpected-file":
+                contents["other.txt"] = b"extra"
+            elif case == "nested-command":
+                contents["other/report.exe"] = contents.pop("report.exe")
+            with zipfile.ZipFile(archive, "w") as output:
+                for name, content in contents.items():
+                    entry = zipfile.ZipInfo(name)
+                    kind = stat.S_IFLNK if case == "symlink" and name == "report.exe" else stat.S_IFREG
+                    entry.external_attr = (kind | 0o644) << 16
+                    output.writestr(entry, content)
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest() if case != "changed-digest" else "0" * 64
+            destination = root / "release"
+            result = subprocess.run([sys.executable, "-I", str(helper), str(archive), "sha256:" + digest, str(destination)],
+                                    capture_output=True, check=False, timeout=15)
+            if case == "valid":
+                if result.returncode or {item.name: item.read_bytes() for item in destination.iterdir()} != commands:
+                    raise AssertionError(f"Windows staging did not preserve both command bytes: {result.stderr!r}")
+            elif result.returncode == 0 or destination.exists():
+                raise AssertionError(f"Windows staging accepted invalid {case} archive or exposed a partial command pair")
+
+
 def check_windows_publish_boundary(workflow: str) -> None:
     label = WINDOWS_WORKFLOW.name
     jobs = re.search(r"(?m)^jobs:\s*$", workflow)
@@ -6826,11 +6876,30 @@ def check_windows_publish_boundary(workflow: str) -> None:
         raise AssertionError(f"{label}: build job is missing its steps boundary")
     if "GH_TOKEN" in build[: steps.start()]:
         raise AssertionError(f"{label}: build job exposes GH_TOKEN at job scope")
-    if build.count("GH_TOKEN:") != 1 or build.count("${{ github.token }}") != 1:
-        raise AssertionError(
-            f"{label}: read-only GitHub token must be isolated to the Inno "
-            "attestation step"
-        )
+    x64_zip = extract_unique_named_step(build, "Download the tagged x64 release archive", label)
+    for bound in (
+        f"uses: {DOWNLOAD_ARTIFACT_ACTION}",
+        "name: artifacts-build-local-x86_64-pc-windows-msvc",
+        "run-id: ${{ needs.resolve-release.outputs.release_run_id }}",
+        "github-token: ${{ github.token }}",
+    ):
+        require(x64_zip, bound, f"{label} upstream x64 archive custody")
+    if build.count("GH_TOKEN:") != 1 or build.count("${{ github.token }}") != 2:
+        raise AssertionError(f"{label}: only the upstream artifact download and pinned Inno attestation may receive the read-only token")
+    stage = extract_unique_named_step(build, "Stage the exact x64 command pair for WiX and Inno", label)
+    inspect = extract_unique_named_step(build, "Verify the x64 installers against the release archive", label)
+    for step, destination in ((stage, "target/release"), (inspect, "$reference")):
+        require(step, "EXPECTED_DIGEST: ${{ needs.resolve-release.outputs.x64_archive_digest }}", label)
+        require(step, f"python -I scripts/stage-windows-release-commands.py $archive $env:EXPECTED_DIGEST {destination}", label)
+    require(inspect, "./scripts/verify-windows-installers.ps1 -Architecture x64 -BinaryDirectory $reference", label)
+    if re.search(r"\bcargo(?:\.exe)?\s+(?:\+\S+\s+)?build\b", build):
+        raise AssertionError(f"{label}: x64 release installers must consume the frozen ZIP instead of rebuilding commands")
+    for name in ("Build both x64 MSI editions via candle and light", "Build Global EXE installer", "Build Corporate EXE installer"):
+        step = extract_unique_named_step(build, name, label)
+        if not build.index(stage) < build.index(step) < build.index(inspect):
+            raise AssertionError(f"{label}: {name} must run between source staging and final payload verification")
+    if build.index(inspect) >= build.index("      - name: Upload the fixed internal Windows release artifact"):
+        raise AssertionError(f"{label}: exact x64 package verification must precede artifact upload")
     if "${{ secrets.GITHUB_TOKEN }}" in build:
         raise AssertionError(
             f"{label}: Inno attestation must use the job's read-only github.token"
@@ -9282,6 +9351,7 @@ if ($isccSignature.Status -ne [System.Management.Automation.SignatureStatus]::Va
     check_workflow_contract(WINDOWS_WORKFLOW, windows)
     check_workflow_contract(MACOS_WORKFLOW, macos)
     check_windows_validation_provenance(windows_validation)
+    check_windows_archive_staging()
     check_windows_publish_boundary(windows)
     check_macos_publish_boundary(macos)
     check_release_token_boundary(release)

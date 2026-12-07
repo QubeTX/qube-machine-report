@@ -76,7 +76,7 @@ private Windows acceptance, native Intel/ARM proof, or public smoke gates.
 
 TR-300 is a cross-platform system information report tool written in Rust. It displays system information in a compact fixed-width table using Unicode box-drawing characters and bar graphs.
 
-TR-300 **5.3.0** is the current public GitHub release and unyanked crate. The public distribution contains 34 verified assets. [5.3.0 publication record](docs/agents/handoff/2026-12-01-v5.3.0-settings-arrow-keys.md)
+TR-300 **5.3.0** is the current public GitHub release. Crates.io has **5.4.0**. Its GitHub draft remains private after verification found an x64 installer dependency. The public distribution contains 34 verified assets. [5.3.0 publication record](docs/agents/handoff/2026-12-01-v5.3.0-settings-arrow-keys.md)
 
 The historical security distribution was **4.4.4**, immutable source/tag `9f5110a3e8665f5fa2eb2e1744778c8025dc241f`.
 Release `441625880` published at `2026-11-11T12:29:18Z` with exactly 34 audited
