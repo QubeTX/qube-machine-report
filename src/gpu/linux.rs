@@ -86,7 +86,9 @@ fn inventory(drm: &Path, pci: &str, compatible: &[u8], depth: Depth) -> Vec<Adap
         let name = pci_name
             .or_else(|| text(device.join("product_name")))
             .or_else(|| match driver.as_deref()? {
-                "vc4" | "v3d" => Some(pi.clone().unwrap_or_else(|| "Broadcom VideoCore".into())),
+                "vc4" | "vc4-drm" | "v3d" => {
+                    Some(pi.clone().unwrap_or_else(|| "Broadcom VideoCore".into()))
+                }
                 "panfrost" | "panthor" | "lima" => Some("Arm Mali".into()),
                 "msm" => Some("Qualcomm Adreno".into()),
                 "amdgpu" | "radeon" => Some("AMD Radeon".into()),
@@ -112,7 +114,7 @@ fn inventory(drm: &Path, pci: &str, compatible: &[u8], depth: Depth) -> Vec<Adap
         adapters.push(gpu);
     }
     if pi.is_some() && adapters.iter().any(|a| a.driver.as_deref() == Some("v3d")) {
-        adapters.retain(|a| a.driver.as_deref() != Some("vc4"));
+        adapters.retain(|a| !matches!(a.driver.as_deref(), Some("vc4" | "vc4-drm")));
     }
     adapters.extend(pci_names.into_iter().map(|(addr, name)| Adapter {
         pci_address: Some(addr),
@@ -238,7 +240,7 @@ mod tests {
     fn platform_devices_and_faulted_sensors_keep_their_identity() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
-        for (node, driver) in [("card0", "vc4"), ("card1", "v3d")] {
+        for (node, driver) in [("card0", "vc4-drm"), ("card1", "v3d")] {
             let device = root.join(format!("dev-{driver}"));
             fs::create_dir(&device).unwrap();
             fs::create_dir(root.join(node)).unwrap();

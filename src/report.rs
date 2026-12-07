@@ -657,22 +657,21 @@ fn generate_markdown(info: &SystemInfo) -> String {
     if let Some(ref topology) = info.cpu_core_topology {
         md.push_str(&format!("| Core Topology | {} |\n", cell(topology)));
     }
-    for (i, gpu) in info.gpus.iter().enumerate() {
-        let label = if info.gpus.len() == 1 {
-            "GPU".to_string()
+    let gpu_rows: Vec<_> = if info.gpu_readings.is_empty() {
+        info.gpus.clone()
+    } else {
+        info.gpu_readings
+            .iter()
+            .map(|gpu| gpu_line(std::slice::from_ref(gpu), usize::MAX, false, ""))
+            .collect()
+    };
+    for (i, value) in gpu_rows.iter().enumerate() {
+        let label = if gpu_rows.len() == 1 {
+            "GPU".into()
         } else {
             format!("GPU {}", i + 1)
         };
-        let detail = info
-            .gpu_readings
-            .get(i)
-            .filter(|reading| reading.name == *gpu)
-            .map(|reading| gpu_line(std::slice::from_ref(reading), usize::MAX, false, ""));
-        md.push_str(&format!(
-            "| {} | {} |\n",
-            label,
-            cell(detail.as_deref().unwrap_or(gpu))
-        ));
+        md.push_str(&format!("| {label} | {} |\n", cell(value)));
     }
     if let Some(ref hypervisor) = info.hypervisor {
         md.push_str(&format!("| Hypervisor | {} |\n", cell(hypervisor)));
@@ -1173,6 +1172,20 @@ mod tests {
         assert!(!table.contains("GPU TEMP"));
         assert!(!markdown.contains("| CPU Temp |"));
         assert!(!markdown.contains("| GPU Temp |"));
+    }
+
+    #[test]
+    fn markdown_uses_the_same_adapter_snapshot_as_the_table() {
+        let mut info = fixture_info();
+        info.gpus = vec!["Legacy name".into()];
+        let mut card = crate::gpu::Adapter::named("Current adapter");
+        card.temperature_c = Some(42.0);
+        info.gpu_temp_celsius = card.temperature_c;
+        info.gpu_readings = vec![card];
+        let md = generate_markdown(&info);
+        assert!(md.contains("| GPU | Current adapter 42°C |"));
+        assert!(!md.contains("Legacy name"));
+        assert!(!md.contains("| GPU Temp |"));
     }
 
     #[test]
