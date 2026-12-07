@@ -3772,6 +3772,11 @@ TeamIdentifier=M9D5379H93\n";
                 .map(InstallOrigin::json_id),
             Some(channel.as_str())
         );
+        let exe = std::path::Path::new(&exe);
+        assert_eq!(
+            crate::migrate::owned_report_sibling(exe).unwrap(),
+            Some(exe.with_file_name("report.exe"))
+        );
         let unrelated = tempfile::tempdir().unwrap();
         let foreign_bin = unrelated.path().join("bin");
         std::fs::create_dir(&foreign_bin).unwrap();

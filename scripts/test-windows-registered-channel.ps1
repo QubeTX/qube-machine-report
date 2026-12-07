@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][ValidateSet('msi-corporate','exe-corporate')][string]$Channel
 )
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
 $env:TR300_TEST_INSTALLED_COMMAND = (Resolve-Path -LiteralPath $CommandPath).Path
 $env:TR300_TEST_INSTALLED_CHANNEL = $Channel
 try {
