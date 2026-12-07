@@ -30,6 +30,7 @@ fn tr300_short_and_long_help_cover_the_complete_visible_surface() {
         for expected in [
             "[ACTION]",
             "update",
+            "gpu",
             "install",
             "uninstall",
             "--config",
@@ -73,6 +74,25 @@ fn report_help_and_version_exactly_match_tr300() {
     ] {
         assert!(help.contains(section));
     }
+}
+
+#[test]
+fn gpu_diagnostics_through_both_commands_have_a_versioned_inventory() {
+    for mut command in [tr300(), report()] {
+        let output = command.args(["gpu", "--json"]).assert().success();
+        let document: Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
+        assert_eq!(document["schema_version"], 1);
+        for adapter in document["gpus"].as_array().expect("GPU inventory") {
+            assert!(!adapter["name"].as_str().unwrap().is_empty());
+            assert!(adapter.get("temperature_c").is_some());
+            assert!(adapter["utilization_percent"]
+                .as_f64()
+                .is_none_or(|v| (0.0..=100.0).contains(&v)));
+        }
+    }
+    tr300().args(["gpu", "--fast"]).assert().failure();
+    tr300().args(["gpu", "--startup"]).assert().failure();
+    tr300().args(["gpu", "--report"]).assert().failure();
 }
 
 #[test]

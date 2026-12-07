@@ -9,7 +9,8 @@ import sys
 from pathlib import Path
 
 
-APPLE_RUNNERS = {
+NATIVE_RUNNERS = {
+    "aarch64-pc-windows-msvc": "windows-11-arm",
     "aarch64-apple-darwin": "macos-15",
     "x86_64-apple-darwin": "macos-15-intel",
 }
@@ -34,25 +35,25 @@ def validate_manifest(manifest: object) -> None:
         if not isinstance(targets, list) or not all(isinstance(target, str) for target in targets):
             raise ValueError("cargo-dist matrix entry must have a target list")
         for target in targets:
-            if not target.endswith("-apple-darwin"):
+            if not target.endswith("-apple-darwin") and target != "aarch64-pc-windows-msvc":
                 continue
-            if target not in APPLE_RUNNERS:
+            if target not in NATIVE_RUNNERS:
                 raise ValueError(f"unreviewed Apple target: {target}")
             if target in seen:
-                raise ValueError(f"duplicate Apple target: {target}")
+                raise ValueError(f"duplicate native target: {target}")
             if targets != [target]:
                 raise ValueError(f"{target}: native builds must have their own matrix entry")
-            if entry.get("runner") != APPLE_RUNNERS[target]:
-                raise ValueError(f"{target}: runner must be {APPLE_RUNNERS[target]}")
+            if entry.get("runner") != NATIVE_RUNNERS[target]:
+                raise ValueError(f"{target}: runner must be {NATIVE_RUNNERS[target]}")
             if entry.get("host") != target:
                 raise ValueError(f"{target}: runner host must match the native target")
             if entry.get("container") is not None:
                 raise ValueError(f"{target}: container execution is not permitted")
             seen.add(target)
 
-    missing = APPLE_RUNNERS.keys() - seen
+    missing = NATIVE_RUNNERS.keys() - seen
     if missing:
-        raise ValueError(f"missing Apple targets: {', '.join(sorted(missing))}")
+        raise ValueError(f"missing native targets: {', '.join(sorted(missing))}")
 
 
 def main() -> None:
@@ -64,7 +65,7 @@ def main() -> None:
     except (OSError, ValueError) as error:
         print(f"cargo-dist runner validation failed: {error}", file=sys.stderr)
         raise SystemExit(1) from error
-    print("cargo-dist Apple targets use the required native runners")
+    print("cargo-dist Apple and Windows ARM64 targets use the required native runners")
 
 
 if __name__ == "__main__":

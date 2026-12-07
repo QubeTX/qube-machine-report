@@ -14,6 +14,9 @@ versions = [subprocess.check_output([str(binary), "--version"], text=True, timeo
 if versions[0] != versions[1]:
     raise SystemExit("the two commands disagree on version")
 for binary in (canonical, alias):
+    gpu = json.loads(subprocess.check_output([str(binary), "gpu", "--json"], timeout=30))
+    if not isinstance(gpu.get("gpus"), list):
+        raise SystemExit(f"{binary}: unexpected GPU report")
     report = json.loads(subprocess.check_output([str(binary), "--fast", "--json"], timeout=30))
     if report.get("schema_version") != 1 or report.get("collection_mode") != "fast":
         raise SystemExit(f"{binary}: unexpected fast report")

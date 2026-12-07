@@ -1,6 +1,6 @@
 ---
 name: release
-description: "Cut a TR-300 release end-to-end — from a reviewed main-branch commit through crates.io publication and the private-draft GitHub Release chain. Use whenever the user asks to ship, release, deploy, cut a release, tag a release, publish a version, push a version bump to crates.io, or watch a release CI run. Also use when fixing a CI or release workflow failure during an in-flight release. Classifies record-only maintenance separately from a new published version; preserves the full release workflow: focused local gates, reviewed PR merge → exact-main CI → automatic OIDC crates publication → tag push → private 24-asset draft → Windows 30-asset assembly and acceptance → macOS 34-asset final publication → post-public smokes → fix-forward loop on failure. Trigger on phrases like \"ship v3.14.4\", \"let's release\", \"cut the release\", \"deploy this\", \"tag and release\", \"release time\", or just \"deploy\" / \"ship it\" in this repo's context, even when the user doesn't name a version number."
+description: "Cut a TR-300 release end-to-end — from a reviewed main-branch commit through crates.io publication and the private-draft GitHub Release chain. Use whenever the user asks to ship, release, deploy, cut a release, tag a release, publish a version, push a version bump to crates.io, or watch a release CI run. Also use when fixing a CI or release workflow failure during an in-flight release. Classifies record-only maintenance separately from a new published version; preserves the full release workflow: focused local gates, reviewed PR merge → exact-main CI → automatic OIDC crates publication → tag push → private 24-asset draft → Windows 40-asset assembly and acceptance → macOS 44-asset final publication → post-public smokes → fix-forward loop on failure. Trigger on phrases like \"ship v3.14.4\", \"let's release\", \"cut the release\", \"deploy this\", \"tag and release\", \"release time\", or just \"deploy\" / \"ship it\" in this repo's context, even when the user doesn't name a version number."
 ---
 
 # TR-300 release workflow
@@ -173,7 +173,7 @@ the tag-only cargo-dist build matrix, execute the exact named release-staging
 block for both Apple targets, and execute all three exact macOS-installer
 inventory snippets against clean, missing, extra, empty, directory, and symlink
 fixtures. It must retain fail-closed negatives for bad sidecars and linked
-archive members. These remain steps inside the two native Mac legs of the full five-platform
+archive members. These remain steps inside the two native Mac legs of the full six-platform
 CI matrix. Consolidation shares each platform's tests, release build, smokes,
 and applicable speed check on one runner; it does not remove native proof.
 
@@ -249,23 +249,23 @@ For a new release, require `CI gate` and `Full CI qualification` successful
 from the exact same run and current attempt; `Documentation CI qualification`
 must be skipped. The full path retains fmt, clippy, fresh advisory audit,
 validated actual cargo-dist plan, executable workflow/provenance fixtures,
-Windows bootstrap and both installer engines, and five platform legs:
+Windows bootstrap and both installer engines, and six platform legs:
 
 - Linux x86_64 glibc (`ubuntu-latest`)
 - Linux ARM64 glibc (`ubuntu-22.04-arm`)
 - macOS ARM (`macos-15`)
 - macOS Intel (`macos-15-intel`)
 - Windows x86_64 (`windows-latest`)
+- Windows ARM64 (`windows-11-arm`), including native installer upgrades and repair
 
 Each leg runs locked all-target tests, its release build, and runtime smokes
 on the same runner. Linux x86_64, macOS ARM, and Windows retain one warmup plus
 five measured fast runs with the 1500 ms median limit, before expensive native
 fixtures. Both Mac legs retain system-Bash-3.2 compatibility and native PKG
-fixtures. The old 13 separate test/build/speed allocations become five
-platform legs, removing eight duplicate allocations. The historical 20-job
+fixtures. The historical 20-job
 CI count is not itself an acceptance rule.
-The designed allocation is 12 heavy jobs plus classifier, stable gate, and full
-marker (15 total); record-only mode allocates classifier, stable gate, and docs
+The designed allocation is 13 heavy jobs plus classifier, stable gate, and full
+marker (16 total); record-only mode allocates classifier, stable gate, and docs
 marker (three). These are workflow structure counts, not measured speed claims.
 
 A record-only follow-up instead needs `CI gate` and only
@@ -351,7 +351,7 @@ The tag name has a `v` prefix (`v3.14.4`), but the cargo version is bare
 suffix, build metadata, package prefix, or alternate tag shape. The generated
 `**[0-9]+.[0-9]+.[0-9]+*` trigger remains deliberately broad so the workflow's
 first plan step visibly rejects an unsupported push tag before checkout or any
-dist/release work instead of silently creating only part of the 34-asset chain.
+dist/release work instead of silently creating only part of the 44-asset chain.
 
 ---
 
@@ -364,10 +364,10 @@ gh run watch <run-id>
 
 `release.yml` is generated by cargo-dist v0.31.0 and checked in with the
 documented stable-tag, artifact-custody, compatibility-alias, private-host, and
-fresh Apple signing/notarization customizations. Success looks like 13 jobs:
+fresh Apple signing/notarization customizations. Success looks like 14 jobs:
 
 - `plan` (1 job)
-- `build-local-artifacts` (6 jobs — one per target: `x86_64-pc-windows-msvc`, `x86_64-apple-darwin`, `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-unknown-linux-musl`)
+- `build-local-artifacts` (7 jobs — one per target: `aarch64-pc-windows-msvc`, `x86_64-pc-windows-msvc`, `x86_64-apple-darwin`, `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-unknown-linux-musl`)
 - `sign-apple-artifacts` (2 fresh checkout-free jobs)
 - `build-global-artifacts` (1 job)
 - `prepare-host-assets` (1 fixed-inventory job with read-only GitHub
@@ -384,16 +384,16 @@ job; there is deliberately no unsigned fallback.
 checkout-free publisher creates a private draft with 24 exact assets after the
 two Apple archives are signed/notarized in fresh `apple-signing` jobs.
 
-Watch the matching `windows-installers.yml` run. Its read-only builder creates
-the Corporate MSI plus Global and Corporate Inno Setup EXEs; its fresh
-`release-publishing` job attaches those three installers and their sidecars to
-the private draft, bringing it to 30 assets.
+Watch the matching `windows-installers.yml` run. The native ARM64 job uses
+the execution pair from the frozen ARM64 ZIP. The x64 producer builds both
+MSIs and both Inno EXEs. A checkout-free publisher attaches the eight installers
+and eight sidecars, bringing the private draft to 40 assets.
 
 Next require the **private** `windows-installer-validation.yml` run to pass its
 complete exact-byte fresh-install, authenticated direct prior-to-candidate
 transition, uninstall, scope, format-transition, rollback, and cleanup matrix
 while public `latest` remains the prior release. The immutable proof binds the
-30 draft assets, Windows build/run attempt, internal artifact ID/digest, and
+40 draft assets, Windows build/run attempt, internal artifact ID/digest, and
 validation results. This is not the real updater-to-candidate gate; that runs
 only after publication.
 
@@ -404,7 +404,7 @@ managed-to-PKG preparation beginning from the checksum-bound public v4.2.2
 managed wrapper, published-native-to-candidate upgrade, same-version repair,
 PKG-to-managed takeover, update, and uninstall gates. Its sole fresh `release-publishing`
 finalizer rebinds the draft and proof, adds the universal direct PKG and v4.1.x
-compatibility DMG pairs, verifies the exact 34-asset inventory and every asset
+compatibility DMG pairs, verifies the exact 44-asset inventory and every asset
 byte, and changes the draft to a public stable release. A failed supplement
 remains private.
 
@@ -412,14 +412,16 @@ Finally, require the chained **public** Windows updater smoke and the published
 Linux/macOS smoke gates. Public discovery and homepage/final closure occur only
 after this post-public evidence.
 
-The complete published GitHub Release has **34 assets for v4.2.0+**:
-- 6 platform archive pairs (archive plus SHA-256 sidecar): 12
-- source archive plus sidecar: 2
-- Global MSI plus sidecar: 2
-- canonical, legacy-alias, and internal raw shell/PowerShell installers: 6
-- `dist-manifest.json` plus `sha256.sum`: 2
-- Corporate MSI and both Inno Setup EXEs plus their sidecars: 6
-- universal direct PKG and compatibility DMG plus their sidecars: 4
+The published GitHub release has **44 assets starting with v5.4.0**.
+
+- Seven platform archives and seven checksum sidecars
+- The source archive and its checksum sidecar
+- Six canonical, legacy alias and internal shell/PowerShell installer scripts
+- `dist-manifest.json` and `sha256.sum`
+- Eight Windows installers covering Global and Corporate, MSI and EXE, x64 and ARM64, with eight sidecars
+- The universal macOS PKG and compatibility DMG with two sidecars
+
+Public releases from v4.2.0 through v5.3.0 retain their historical 34 assets.
 
 Download both public macOS archives and their sidecars. Verify each checksum,
 extract each binary, and confirm its version plus Developer ID signature,
@@ -435,7 +437,7 @@ If `release.yml` fails, you can't re-tag (tags are immutable). See § 13 for the
 
 After public gates pass, record the release source/tag, exact PR/main CI and
 crate results, Release/Windows/private/native/public run attempts, immutable
-proof IDs/digests, 34-asset byte audit, and relevant runtime smokes in
+proof IDs/digests, 44-asset byte audit, and relevant runtime smokes in
 `TESTING.md` plus one handoff. Summarize current status in `MASTER_PLAN.md`
 and update only affected guides. Never mark an unrun gate complete.
 
@@ -519,8 +521,8 @@ These have all bitten previous releases. They're the load-bearing why-not-this-i
   flight, you risk a GitHub candidate whose Cargo fallback is unavailable.
 
 - **Do not publish a partial stable release.** The GitHub chain is a private
-  24-asset draft, a 30-asset Windows draft, exact pre-public Windows acceptance,
-  and a single macOS finalizer that publishes only after the exact 34 assets and
+  24-asset draft, a 40-asset Windows draft, exact pre-public Windows acceptance,
+  and a single macOS finalizer that publishes only after the exact 44 assets and
   all their bytes match.
   Failed supplements remain private; do not manually flip the draft flag.
 

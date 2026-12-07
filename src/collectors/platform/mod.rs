@@ -34,6 +34,8 @@ pub struct PlatformInfo {
     pub virtualization: Option<String>,
     /// GPU names
     pub gpus: Vec<String>,
+    /// Per-adapter readings from the same collection pass.
+    pub gpu_readings: Vec<crate::gpu::Adapter>,
     /// System architecture (x86_64, aarch64, etc.)
     pub architecture: Option<String>,
     /// Hardware model / marketing name when available.

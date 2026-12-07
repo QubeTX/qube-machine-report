@@ -33,6 +33,15 @@ fn main() -> Result<()> {
             .exit();
     }
 
+    if action == Some(Action::Gpu) && cli.fast {
+        Cli::command()
+            .error(
+                clap::error::ErrorKind::ArgumentConflict,
+                "gpu cannot be combined with --fast",
+            )
+            .exit();
+    }
+
     // Build configuration from CLI args (needed by --update)
     let mut config = Config::new().with_colors(!cli.no_color);
 
@@ -57,6 +66,10 @@ fn main() -> Result<()> {
     // explicitly drop the guard before `process::exit` for the same guarantee.
     #[cfg(windows)]
     let _cp_guard = enable_utf8_console();
+
+    if action == Some(Action::Gpu) {
+        return tr300::gpu::write_report(&config, std::io::stdout().lock());
+    }
 
     match action {
         Some(Action::ConfigureStartupUser) => return install::configure_startup_user(),

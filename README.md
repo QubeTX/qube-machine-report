@@ -139,6 +139,13 @@ have admin rights but still need to install software.
 | MSI | [tr300-x86_64-pc-windows-msvc-corporate.msi](https://github.com/QubeTX/qube-machine-report/releases/latest/download/tr300-x86_64-pc-windows-msvc-corporate.msi) | IT can push this via Intune assignment; works under AppLocker / managed-installer policy when allowlisted. |
 | EXE | [tr300-x86_64-pc-windows-msvc-corporate-setup.exe](https://github.com/QubeTX/qube-machine-report/releases/latest/download/tr300-x86_64-pc-windows-msvc-corporate-setup.exe) | Familiar `setup.exe` for end users on restricted machines. |
 
+On Windows ARM64, choose the matching native package. Corporate installs for one account. Global installs for all users. Older x64 installations can be upgraded using the ARM64 installer for the same edition and format. For a portable copy, extract the ARM64 ZIP and keep both commands together.
+
+| Windows ARM64 | MSI | Setup EXE |
+| --- | --- | --- |
+| Corporate | [Download MSI](https://github.com/QubeTX/qube-machine-report/releases/latest/download/tr300-aarch64-pc-windows-msvc-corporate.msi) | [Download EXE](https://github.com/QubeTX/qube-machine-report/releases/latest/download/tr300-aarch64-pc-windows-msvc-corporate-setup.exe) |
+| Global | [Download MSI](https://github.com/QubeTX/qube-machine-report/releases/latest/download/tr300-aarch64-pc-windows-msvc.msi) | [Download EXE](https://github.com/QubeTX/qube-machine-report/releases/latest/download/tr300-aarch64-pc-windows-msvc-setup.exe) |
+
 Same channel-choice rule as the Global Edition. If WDAC / AppLocker blocks
 both, your only options are the bare-EXE path below or asking IT to allowlist
 one of these installers.
@@ -207,7 +214,7 @@ Apple Silicon and Intel runners require Apple Notary Service acceptance, staple
 and Gatekeeper-check the candidate PKG and DMG, install the PKG directly, run its
 report/lifecycle checks, and verify uninstall contents. The real public updater
 matrix, immutable-v4.1.x compatibility bridge, and published Linux/macOS smokes
-run only after the exact 34-asset release is public. A physical Mac is optional
+run after the complete 44-asset release is public. A physical Mac is optional
 visual testing, not a release gate.
 
 Releases also retain a signed compatibility DMG containing the byte-identical
@@ -232,7 +239,7 @@ For older two-command packages, remove the two files under `/usr/local/bin` and 
 <details>
 <summary>Windows — bare EXE (no installer, no PATH modification)</summary>
 
-Download [tr300-x86_64-pc-windows-msvc.zip](https://github.com/QubeTX/qube-machine-report/releases/latest/download/tr300-x86_64-pc-windows-msvc.zip),
+Download the [Windows ARM64 ZIP](https://github.com/QubeTX/qube-machine-report/releases/latest/download/tr300-aarch64-pc-windows-msvc.zip) or [tr300-x86_64-pc-windows-msvc.zip](https://github.com/QubeTX/qube-machine-report/releases/latest/download/tr300-x86_64-pc-windows-msvc.zip),
 extract `tr300.exe` and `report.exe`, and keep them together anywhere you can write to (your Desktop, a
 USB stick, `C:\bin`, etc.). Run by typing the full path or by adding the
 containing directory to your PATH manually. Useful for portable use, USB
@@ -280,6 +287,10 @@ report
 # Fast report fitted to the current terminal
 report fast
 tr300 -f
+
+# Graphics activity and available sensors
+tr300 gpu
+report gpu --json
 
 # JSON for scripts
 report --json
@@ -329,6 +340,18 @@ tr300 --uninstall
 # Show help
 tr300 --help
 ```
+
+## GPU diagnostics
+
+Run `tr300 gpu` or `report gpu` for a snapshot of each graphics adapter. Use `tr300 gpu --json` to get a versioned `gpus` array. A supported idle counter reads zero. Missing counters are omitted from text and represented by `null` in JSON.
+
+| Platform | Readings available when the driver supports them |
+| --- | --- |
+| Windows x64 and ARM64 | Adapter model, driver, dedicated and shared memory, busiest-engine activity, and supported driver sensors. NVIDIA adds VRAM, power, clocks and clock limits. |
+| Linux x64 and ARM64 | PCI and DRM adapter identity, AMD busy percentage, VRAM and sensors, Intel graphics clocks, and NVIDIA driver readings. ARM platform GPUs can report their driver even without sensors. |
+| macOS on Intel and Apple Silicon | GPU model, reported core count, Metal support, displays, and dedicated or unified memory information. |
+
+The regular report can include activity and temperature beside the corresponding GPU. Startup fits a short reading to the terminal. On hybrid machines several GPUs can be busy at the same time. For Windows, the busiest-engine reading and the NVIDIA driver utilization reading have different sampling windows.
 
 ## Example Output
 
@@ -580,9 +603,10 @@ protected, exact-source workflows:
   aliases. A fresh publisher creates a **private 24-asset draft**; it never
   exposes a partial stable release. The cargo-dist config permits the reviewed
   workflow/MSI customizations with `allow-dirty = ["ci", "msi"]`.
-- `Windows Installers` adds the Corporate MSI and both Global/Corporate Inno
-  EXEs plus their sidecars through a fresh publisher, producing a private
-  30-asset candidate. `Windows Installer Validation` freezes those exact bytes,
+- `Windows Installers` assembles the Global and Corporate MSI and setup EXE
+  for both x64 and ARM64. The x64 setup EXEs use Inno Setup. Each native ARM64
+  setup EXE carries its edition’s MSI. A fresh publisher adds these eight
+  installers and their checksums to the draft, producing a private 40-asset candidate. `Windows Installer Validation` freezes those exact bytes,
   runs authenticated direct prior-to-candidate install/transition/uninstall
   checks while public `latest` remains unchanged, and emits immutable acceptance
   evidence.
@@ -590,7 +614,7 @@ protected, exact-source workflows:
   the Windows acceptance proof, builds/signs/notarizes the universal direct PKG
   and compatibility DMG, and exercises both on native Apple Silicon and Intel.
   Its sole fresh finalizer rechecks every accepted byte, adds four assets, and
-  is the only workflow allowed to publish the exact 34-asset release. Only then
+  is the only workflow allowed to publish the exact 44-asset release. Only then
   do the real public updater matrix and published Linux/macOS smokes run. A
   physical Mac remains an optional visual smoke test, not a release dependency.
 

@@ -18,6 +18,14 @@ class BufferInfo(C.Structure):
                 ("window", W.SMALL_RECT), ("maximum", Coord)]
 
 
+def login_report(view):
+    # The SSH endpoint is known even when the guest exposes no processor name.
+    rows = [line.replace("│", " ").replace("|", " ").split() for line in view.splitlines()]
+    endpoints = [row for row in rows if row[:2] == ["SERVER", "IP"]]
+    return (endpoints == [["SERVER", "IP", "127.0.0.1"]]
+            and any(row[:1] == ["OS"] and "Windows" in row[1:] for row in rows))
+
+
 def shell(ssh, config, mode):
     kernel = C.WinDLL("kernel32", use_last_error=True)
     kernel.GetStdHandle.restype = W.HANDLE
@@ -39,27 +47,31 @@ def shell(ssh, config, mode):
     proc = subprocess.Popen(command)
     try:
         deadline = time.monotonic() + 40
+        saw_command_output = False
         while True:
             info = BufferInfo()
             call("GetConsoleScreenBufferInfo", [C.POINTER(BufferInfo)], C.byref(info))
             rows = []
-            for row in range(info.window.Top, info.window.Bottom + 1):
+            # Include scrollback so an extra startup report cannot scroll out of view.
+            for row in range(info.window.Bottom + 1):
                 buf = C.create_unicode_buffer(81)
                 count = W.DWORD()
                 call("ReadConsoleOutputCharacterW", [W.LPWSTR, W.DWORD, Coord, C.POINTER(W.DWORD)],
                      buf, 80, Coord(0, row), C.byref(count))
                 rows.append(buf.value.rstrip())
             view = "\n".join(rows)
+            status = proc.poll()
             if mode == "command":
-                if "PROCESSOR" in view or "SERVER IP" in view:
+                if any(marker in view for marker in ("TR-300", "SERVER IP", "PROCESSOR", "MEMORY")):
                     raise AssertionError(f"Forced-PTY command printed a startup report:\n{view}")
-                if "REMOTE_COMMAND_OK" in view:
-                    if proc.wait(timeout=15) != 0:
+                saw_command_output = saw_command_output or "REMOTE_COMMAND_OK" in view
+                if saw_command_output and status is not None:
+                    if status != 0:
                         raise AssertionError("The forced-PTY SSH command failed")
                     return
-            elif "SERVER IP" in view and "127.0.0.1" in view and view.count("PROCESSOR") == 1:
+            elif login_report(view) and any(row.endswith(">") for row in rows):
                 return
-            if proc.poll() is not None or time.monotonic() > deadline:
+            if status is not None or time.monotonic() > deadline:
                 raise AssertionError(f"Missing expected output from the remote {mode}:\n{view}")
             time.sleep(0.2)
     finally:

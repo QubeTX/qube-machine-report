@@ -114,6 +114,9 @@ jobs:
           - os: windows-latest
             name: "Windows x86_64"
             benchmark: true
+          - os: windows-11-arm
+            name: "Windows ARM64"
+            benchmark: false
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -122,6 +125,27 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
       - run: cargo test --locked --workspace --all-targets
       - run: cargo build --locked --release --workspace
+        if: matrix.os != 'windows-11-arm'
+      - name: Build the same static-CRT ARM64 command pair shipped by cargo-dist
+        if: matrix.os == 'windows-11-arm'
+        shell: pwsh
+        env:
+          RUSTFLAGS: '-D warnings -Ctarget-feature=+crt-static'
+        run: |
+          cargo build --locked --release --workspace --target aarch64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Native release build failed' }
+          $null = [IO.Directory]::CreateDirectory('target/release')
+          foreach ($name in 'tr300.exe','report.exe') {
+            Copy-Item -LiteralPath "target/aarch64-pc-windows-msvc/release/$name" -Destination "target/release/$name"
+          }
+      - name: Check the pinned cargo-dist bootstrap on a native ARM64 host
+        if: matrix.os == 'windows-11-arm'
+        shell: pwsh
+        run: '& scripts/install-pinned-cargo-dist.ps1'
+      - name: Exercise native Windows ARM64 installer lifecycle
+        if: matrix.os == 'windows-11-arm'
+        shell: pwsh
+        run: ./scripts/test-windows-arm64-lifecycle.ps1 -BuildFromSource
       - name: Exercise native terminal and OpenSSH startup sessions
         if: matrix.os == 'ubuntu-latest' || matrix.os == 'macos-15'
         shell: bash
@@ -1233,12 +1257,14 @@ jobs:
           shell_dist_sha256=1111111111111111111111111111111111111111111111111111111111111111
           powershell_dist_sha256=2222222222222222222222222222222222222222222222222222222222222222
           windows_archive_sha256=3333333333333333333333333333333333333333333333333333333333333333
+          arm64_archive_sha256=4444444444444444444444444444444444444444444444444444444444444444
           sed -e "s/@TR300_TAG@/${render_tag}/g" -e "s/@TR300_VERSION@/${render_version}/g" \
             -e "s/@TR300_DIST_INSTALLER_SHA256@/${shell_dist_sha256}/g" \
             "$shell_wrapper" > "$render_dir/tr300-installer.sh"
           sed -e "s/@TR300_TAG@/${render_tag}/g" -e "s/@TR300_VERSION@/${render_version}/g" \
             -e "s/@TR300_DIST_INSTALLER_SHA256@/${powershell_dist_sha256}/g" \
             -e "s/@TR300_WINDOWS_ARCHIVE_SHA256@/${windows_archive_sha256}/g" \
+            -e "s/@TR300_WINDOWS_ARM64_ARCHIVE_SHA256@/${arm64_archive_sha256}/g" \
             "$powershell_wrapper" > "$render_dir/tr300-installer.ps1"
           if grep -R -F '@TR300_' "$render_dir"; then
             echo 'pre-tag managed wrapper render left a placeholder behind' >&2
@@ -1253,6 +1279,8 @@ jobs:
           grep -Fq "\$Tr300DistInstallerSha256 = '${powershell_dist_sha256}'" \
             "$render_dir/tr300-installer.ps1"
           grep -Fq "\$Tr300WindowsArchiveSha256 = '${windows_archive_sha256}'" \
+            "$render_dir/tr300-installer.ps1"
+          grep -Fq "\$Tr300WindowsArm64ArchiveSha256 = '${arm64_archive_sha256}'" \
             "$render_dir/tr300-installer.ps1"
           grep -Fq "releases/download/\$Tr300Tag\"" "$render_dir/tr300-installer.ps1"
           grep -Fq "\$Tr300ReleaseBase/tr300-dist-installer.ps1" "$render_dir/tr300-installer.ps1"

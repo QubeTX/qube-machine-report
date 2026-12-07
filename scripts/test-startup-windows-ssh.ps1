@@ -98,7 +98,7 @@ Host tr300-fixture
     Invoke-Checked python @("$PSScriptRoot\test-startup-windows-ssh.py",$ssh,"$client\client.conf","$client\error.txt")
     Write-Host "Checking Windows OpenSSH command without a terminal"
     $output = Invoke-Checked $ssh ($base + @('-T','tr300-fixture','echo REMOTE_COMMAND_OK')) | Out-String
-    if ($output -notmatch 'REMOTE_COMMAND_OK' -or $output -match 'PROCESSOR|SERVER IP') {
+    if ($output.Trim() -cne 'REMOTE_COMMAND_OK') {
         throw "Unexpected noninteractive command output [$output]"
     }
     Write-Output 'Passed Windows OpenSSH shell, noninteractive command and forced-PTY command.'

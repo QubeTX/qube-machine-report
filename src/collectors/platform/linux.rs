@@ -10,6 +10,8 @@ use std::path::Path;
 /// Linux is already fast (reads /proc, env vars) — minimal skips in fast mode.
 pub fn collect(mode: CollectMode) -> PlatformInfo {
     let hardware_details = get_hardware_details(mode, crate::is_elevated());
+    let (gpu_readings, gpu_temp_celsius) =
+        crate::gpu::linux::collect(crate::gpu::Depth::Summary(mode));
 
     PlatformInfo {
         os_build: None,
@@ -23,7 +25,8 @@ pub fn collect(mode: CollectMode) -> PlatformInfo {
         virtualization: detect_virtualization(mode),
         windows_edition: None,
         macos_codename: None,
-        gpus: get_gpus(), // lspci is fast (~10-20ms), /sys/class/drm fallback is instant
+        gpus: gpu_readings.iter().map(|gpu| gpu.name.clone()).collect(),
+        gpu_readings,
         architecture: get_architecture(),
         machine_model: get_machine_model(),
         cpu_core_topology: None,
@@ -36,7 +39,7 @@ pub fn collect(mode: CollectMode) -> PlatformInfo {
         }, // xrandr subprocess
         battery: get_battery(), // Fast: reads /sys
         cpu_temp_celsius: get_cpu_temp_celsius(),
-        gpu_temp_celsius: get_gpu_temp_celsius(),
+        gpu_temp_celsius,
         zfs_health: if mode == CollectMode::Fast {
             None
         } else {
@@ -223,7 +226,7 @@ fn detect_virtualization(mode: CollectMode) -> Option<String> {
 /// GPU. Splitting on the *first* `": "` is correct for default `lspci` output:
 /// the bus address (`00:02.0`) contains a colon but never a colon-space, so the
 /// first `": "` is always the class/device separator. Pure + testable.
-fn parse_lspci_gpu_line(line: &str) -> Option<String> {
+pub(crate) fn parse_lspci_gpu_line(line: &str) -> Option<String> {
     let (class_part, device) = line.split_once(": ")?;
     let class = class_part.to_lowercase();
     if class.contains("vga")
@@ -238,70 +241,7 @@ fn parse_lspci_gpu_line(line: &str) -> Option<String> {
     None
 }
 
-/// Get GPU names
-fn get_gpus() -> Vec<String> {
-    let mut gpus = Vec::new();
-
-    // Never let PATH or the current directory supply a GPU probe executable.
-    let lspci = [
-        "/usr/bin/lspci",
-        "/usr/sbin/lspci",
-        "/bin/lspci",
-        "/sbin/lspci",
-    ]
-    .into_iter()
-    .find(|program| Path::new(program).is_file());
-    if let Some(stdout) =
-        lspci.and_then(|program| run_system_stdout_no_args(program, CommandTimeout::Normal))
-    {
-        for line in stdout.lines() {
-            if let Some(name) = parse_lspci_gpu_line(line) {
-                gpus.push(name);
-            }
-        }
-    }
-
-    // Raspberry Pi 4 GPUs are platform devices, not PCI display controllers.
-    // Device-tree compatibility is a stable hardware identity and avoids
-    // double-counting VC4 display and V3D render nodes.
-    if gpus.is_empty() {
-        if let Ok(compatible) = fs::read("/sys/firmware/devicetree/base/compatible") {
-            if let Some(gpu) = raspberry_pi_gpu_from_compatible(&compatible) {
-                gpus.push(gpu);
-            }
-        }
-    }
-
-    // Fallback: check /sys/class/drm and use the bound driver when available.
-    if !gpus.is_empty() {
-        return gpus;
-    } else if let Ok(entries) = fs::read_dir("/sys/class/drm") {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with("card") && !name.contains('-') {
-                let driver = fs::read_link(entry.path().join("device/driver"))
-                    .ok()
-                    .and_then(|path| {
-                        path.file_name()
-                            .map(|name| name.to_string_lossy().to_string())
-                    });
-                let label = match driver.as_deref() {
-                    Some("v3d") | Some("vc4") => "Broadcom VideoCore (V3D)".to_string(),
-                    Some(driver) => format!("{} ({})", driver, name),
-                    None if entry.path().join("device/vendor").exists() => format!("GPU {}", name),
-                    None => continue,
-                };
-                if !gpus.contains(&label) {
-                    gpus.push(label);
-                }
-            }
-        }
-    }
-
-    gpus
-}
-
-fn raspberry_pi_gpu_from_compatible(compatible: &[u8]) -> Option<String> {
+pub(crate) fn raspberry_pi_gpu_from_compatible(compatible: &[u8]) -> Option<String> {
     let compatible = String::from_utf8_lossy(compatible);
     if compatible.contains("brcm,bcm2712") {
         Some("Broadcom VideoCore VII (V3D)".to_string())
@@ -621,10 +561,26 @@ fn get_cpu_temp_celsius() -> Option<f64> {
 /// priority 0 for an explicitly labeled package/die sensor, 1 for any other
 /// available input. Within a priority, the hottest plausible healthy sensor
 /// wins so directory/channel enumeration order cannot affect the result.
-fn hwmon_temp_in_dir(dir: &Path, cpu_labels: bool) -> Option<(u8, f64)> {
+fn cpu_temp_in_dir(dir: &Path) -> Option<(u8, f64)> {
     let mut best: Option<(u8, f64)> = None;
+    for (_, label, celsius) in hwmon_temperatures(dir) {
+        let package_hit =
+            label.contains("package") || matches!(label.as_str(), "tdie" | "tctl" | "cpu");
+        let candidate = (u8::from(!package_hit), celsius);
+        if best.is_none_or(|current| {
+            candidate.0 < current.0 || (candidate.0 == current.0 && candidate.1 > current.1)
+        }) {
+            best = Some(candidate);
+        }
+    }
+    best
+}
+
+/// Return one sample of every valid temperature channel, in channel order.
+pub(crate) fn hwmon_temperatures(dir: &Path) -> Vec<(u32, String, f64)> {
     let mut channels: Vec<u32> = fs::read_dir(dir)
-        .ok()?
+        .into_iter()
+        .flatten()
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
@@ -638,6 +594,7 @@ fn hwmon_temp_in_dir(dir: &Path, cpu_labels: bool) -> Option<(u8, f64)> {
         .collect();
     channels.sort_unstable();
     channels.dedup();
+    let mut readings = Vec::new();
     for n in channels {
         if hwmon_temp_channel_faulted(dir, n) {
             continue;
@@ -653,16 +610,9 @@ fn hwmon_temp_in_dir(dir: &Path, cpu_labels: bool) -> Option<(u8, f64)> {
             .unwrap_or_default()
             .trim()
             .to_ascii_lowercase();
-        let package_hit = cpu_labels
-            && (label.contains("package") || matches!(label.as_str(), "tdie" | "tctl" | "cpu"));
-        let candidate = (u8::from(!package_hit), celsius);
-        if best.is_none_or(|current| {
-            candidate.0 < current.0 || (candidate.0 == current.0 && candidate.1 > current.1)
-        }) {
-            best = Some(candidate);
-        }
+        readings.push((n, label, celsius));
     }
-    best
+    readings
 }
 
 /// A present fault attribute must explicitly say zero. Malformed or
@@ -691,7 +641,7 @@ fn hwmon_cpu_temp_in(hwmon_root: &Path) -> Option<f64> {
         if !CPU_HWMON_NAMES.contains(&name.as_str()) {
             continue;
         }
-        if let Some(candidate) = hwmon_temp_in_dir(&entry.path(), true) {
+        if let Some(candidate) = cpu_temp_in_dir(&entry.path()) {
             if best.is_none_or(|current| {
                 candidate.0 < current.0 || (candidate.0 == current.0 && candidate.1 > current.1)
             }) {
@@ -734,29 +684,9 @@ fn thermal_zone_cpu_temp_in(thermal_root: &Path) -> Option<f64> {
     best
 }
 
-const GPU_HWMON_NAMES: [&str; 3] = ["amdgpu", "nouveau", "nvidia"];
-
-fn get_gpu_temp_celsius() -> Option<f64> {
-    get_gpu_temp_celsius_in_hwmons(Path::new("/sys/class/hwmon"))
-}
-
+#[cfg(test)]
 fn get_gpu_temp_celsius_in_hwmons(hwmon_root: &Path) -> Option<f64> {
-    let mut best: Option<f64> = None;
-    for entry in fs::read_dir(hwmon_root).ok()?.flatten() {
-        let name = fs::read_to_string(entry.path().join("name"))
-            .unwrap_or_default()
-            .trim()
-            .to_ascii_lowercase();
-        if !GPU_HWMON_NAMES.contains(&name.as_str()) {
-            continue;
-        }
-        if let Some((_, t)) = hwmon_temp_in_dir(&entry.path(), false) {
-            if best.is_none_or(|current| t > current) {
-                best = Some(t);
-            }
-        }
-    }
-    best
+    crate::gpu::linux::TemperatureSnapshot::default().legacy_hottest(hwmon_root, false)
 }
 
 /// Get system locale
@@ -1172,7 +1102,7 @@ mod tests {
     #[test]
     fn gpu_probe_ignores_path_and_working_directory_helpers() {
         if crate::collectors::command::test_helpers::is_probe_child() {
-            let _ = get_gpus();
+            let _ = crate::gpu::collect(crate::gpu::Depth::Detailed);
             return;
         }
         crate::collectors::command::test_helpers::assert_probe_ignores_path(

@@ -1,5 +1,9 @@
 # CODEX_PROJECT.md
 
+## 5.4.0 candidate
+
+The working release adds `gpu` to both commands and a seventh portable target, Windows ARM64. The Windows producer builds both editions in MSI and setup EXE formats for each architecture. The protected publication sequence requires 24 initial assets, 40 after Windows assembly, and 44 after native macOS acceptance.
+
 ## TL;DR
 
 TR-300 is a standalone Rust CLI and library that produces compact, fixed-width

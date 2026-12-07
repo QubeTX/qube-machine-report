@@ -91,6 +91,7 @@ CI_MATRIX_OSES = {
         "macos-15",
         "macos-15-intel",
         "windows-latest",
+        "windows-11-arm",
     ),
 }
 INNO_MSI_BRIDGE = ROOT / "inno" / "remove-conflicting-msi.pas"
@@ -136,17 +137,17 @@ CARGO_DIST_PS1_SHA256 = (
     "ffec5b52cfbe29465d831150b01f8a254668fc271e5102fab7aea7da5d51ec69"
 )
 WINDOWS_RELEASE_ARTIFACT = "windows-release-assets"
-WINDOWS_RELEASE_PAYLOADS = (
-    "tr300-x86_64-pc-windows-msvc-corporate.msi",
-    "tr300-x86_64-pc-windows-msvc-setup.exe",
-    "tr300-x86_64-pc-windows-msvc-corporate-setup.exe",
+WINDOWS_RELEASE_PAYLOADS = tuple(
+    f"tr300-{arch}-pc-windows-msvc{suffix}"
+    for arch in ("x86_64", "aarch64")
+    for suffix in (".msi", "-corporate.msi", "-setup.exe", "-corporate-setup.exe")
 )
 WINDOWS_RELEASE_ASSETS = tuple(
     name for payload in WINDOWS_RELEASE_PAYLOADS for name in (payload, f"{payload}.sha256")
 )
 WINDOWS_UPSTREAM_SENTINELS = (
     "dist-manifest.json",
-    "tr300-x86_64-pc-windows-msvc.msi",
+    "tr300-aarch64-pc-windows-msvc.zip",
 )
 MACOS_RELEASE_PAYLOADS = (
     "tr300-universal-apple-darwin.pkg",
@@ -170,6 +171,8 @@ INITIAL_RELEASE_ASSETS = (
     "tr-300-installer.sh",
     "tr300-aarch64-apple-darwin.tar.xz",
     "tr300-aarch64-apple-darwin.tar.xz.sha256",
+    "tr300-aarch64-pc-windows-msvc.zip",
+    "tr300-aarch64-pc-windows-msvc.zip.sha256",
     "tr300-aarch64-unknown-linux-gnu.tar.xz",
     "tr300-aarch64-unknown-linux-gnu.tar.xz.sha256",
     "tr300-dist-installer.ps1",
@@ -178,8 +181,6 @@ INITIAL_RELEASE_ASSETS = (
     "tr300-installer.sh",
     "tr300-x86_64-apple-darwin.tar.xz",
     "tr300-x86_64-apple-darwin.tar.xz.sha256",
-    "tr300-x86_64-pc-windows-msvc.msi",
-    "tr300-x86_64-pc-windows-msvc.msi.sha256",
     "tr300-x86_64-pc-windows-msvc.zip",
     "tr300-x86_64-pc-windows-msvc.zip.sha256",
     "tr300-x86_64-unknown-linux-gnu.tar.xz",
@@ -454,9 +455,9 @@ def check_ci_job_inventory(ci: str) -> None:
                 f"found {active_oses!r}"
             )
         expanded_jobs += len(active_oses)
-    if expanded_jobs != 16:
+    if expanded_jobs != 17:
         raise AssertionError(
-            f"ci.yml: expected 16 declared jobs (15 full / 3 docs allocated), found {expanded_jobs}"
+            f"ci.yml: expected 17 declared jobs (16 full / 3 docs allocated), found {expanded_jobs}"
         )
     if "paths-ignore:" in ci or re.search(r"(?m)^    paths:", ci):
         raise AssertionError("ci.yml: the stable required workflow must always start")
@@ -482,7 +483,7 @@ def check_ci_job_inventory(ci: str) -> None:
     for required in ("cargo test --locked --workspace --all-targets", "cargo build --locked --release --workspace", "CI_BENCHMARK: ${{ matrix.benchmark }}", "python scripts/check-ci-binaries.py"):
         if required not in test_job:
             raise AssertionError(f"ci.yml:test: consolidated platform gate missing {required}")
-    if test_job.count("benchmark: true") != 3 or test_job.count("benchmark: false") != 2:
+    if test_job.count("benchmark: true") != 3 or test_job.count("benchmark: false") != 3:
         raise AssertionError("ci.yml:test: preserve the three benchmark platforms")
     if test_job.index("python scripts/check-ci-binaries.py") > test_job.index("Validate managed shell checksum enforcement on macOS"):
         raise AssertionError("ci.yml:test: benchmark must run before native installer fixtures")
@@ -1322,17 +1323,17 @@ def run_release_sidecar_normalization_fixtures(release: str) -> None:
     payload_names = (
         "source.tar.gz",
         "tr300-aarch64-apple-darwin.tar.xz",
+        "tr300-aarch64-pc-windows-msvc.zip",
         "tr300-aarch64-unknown-linux-gnu.tar.xz",
         "tr300-x86_64-apple-darwin.tar.xz",
-        "tr300-x86_64-pc-windows-msvc.msi",
         "tr300-x86_64-pc-windows-msvc.zip",
         "tr300-x86_64-unknown-linux-gnu.tar.xz",
         "tr300-x86_64-unknown-linux-musl.tar.xz",
     )
     raw_payload_names = {
         "source.tar.gz",
+        "tr300-aarch64-pc-windows-msvc.zip",
         "tr300-aarch64-unknown-linux-gnu.tar.xz",
-        "tr300-x86_64-pc-windows-msvc.msi",
         "tr300-x86_64-pc-windows-msvc.zip",
         "tr300-x86_64-unknown-linux-gnu.tar.xz",
         "tr300-x86_64-unknown-linux-musl.tar.xz",
@@ -1500,9 +1501,15 @@ def run_release_manifest_preservation_fixtures(release: str, bash: str) -> None:
                 "announcement_title": "99.99.99 - fixture",
                 "announcement_github_body": "fixture release notes",
                 "artifacts": {"fixture": {"kind": "sentinel"}},
-                "releases": [{"app_name": "tr300", "display": True}],
+                "releases": [{"app_name": "tr300", "display": True, "artifacts": []}],
                 "fixture_marker": {"preserve": [True, 7, "all fields"]},
             }
+            for arch in ("aarch64", "x86_64"):
+                name = f"tr300-{arch}-pc-windows-msvc.zip"
+                manifest["artifacts"][name] = {"assets": [
+                    {"kind": "executable", "path": path} for path in ("tr300.exe", "report.exe")
+                ]}
+                manifest["releases"][0]["artifacts"].append(name)
             if mutation == "boolean-root":
                 manifest = True
             elif mutation == "null-root":
@@ -1566,7 +1573,7 @@ def run_release_manifest_preservation_fixtures(release: str, bash: str) -> None:
             )
             result = subprocess.run(
                 [bash, "--noprofile", "--norc", "-s"],
-                cwd=case_dir,
+                cwd=ROOT,
                 env=output_environment,
                 input=fixture_prefix + fragment,
                 text=True,
@@ -1585,6 +1592,14 @@ def run_release_manifest_preservation_fixtures(release: str, bash: str) -> None:
             metadata_path = output / "__tr300-release-metadata.json"
             if expected_success:
                 persisted = json.loads((output / "dist-manifest.json").read_text())
+                for name in WINDOWS_RELEASE_PAYLOADS:
+                    entry = persisted["artifacts"].pop(name)
+                    sidecar = persisted["artifacts"].pop(name + ".sha256")
+                    assert entry["checksum"] == sidecar["name"] == name + ".sha256"
+                    assert entry["kind"] == "installer" and sidecar["kind"] == "checksum"
+                    assert set(a["path"] for a in entry["assets"]) == {"report.exe", "tr300.exe"}
+                    for key in (name, sidecar["name"]):
+                        persisted["releases"][0]["artifacts"].remove(key)
                 if persisted != manifest or not isinstance(persisted, dict):
                     raise AssertionError(
                         "release manifest validation did not preserve the complete object"
@@ -2212,10 +2227,10 @@ tail = sys.argv[1].split("/actions/runs/", 1)[1]
 run_id, _, attempt, _ = tail.split("/", 3)
 path = os.environ.get("MOCK_CI_RUNS_AFTER") or os.environ["MOCK_CI_RUNS_JSON"]
 run = next(run for run in json.loads(Path(path).read_text())["workflow_runs"] if run["id"] == int(run_id))
-jobs = [{"id": index, "name": name, "status": "completed", "conclusion": conclusion,
+jobs = [{"id": index, "name": name, "status": "completed", "conclusion": conclusion, "labels": ["windows-11-arm"] if name == "Test (Windows ARM64)" else [],
          "run_id": int(run_id), "run_attempt": int(attempt), "head_sha": run["head_sha"]}
         for index, (name, conclusion) in enumerate((("CI gate", "success"), ("Full CI qualification", "success"),
-                                 ("Documentation CI qualification", "skipped")), start=1)]
+                                 ("Documentation CI qualification", "skipped"), ("Test (Windows ARM64)", "success")), start=1)]
 print(json.dumps([{"total_count": len(jobs), "jobs": jobs}]))
 CI_JOBS_PY
         fi
@@ -2288,7 +2303,7 @@ CI_RUN_PY
         printf '{"id":%s,"tag_name":"%s","target_commitish":"%s","draft":%s,"prerelease":%s,"assets":[' \
             "${MOCK_RELEASE_ID:-777777}" "$MOCK_RELEASE_TAG" "$MOCK_RELEASE_TARGET" \
             "${MOCK_RELEASE_DRAFT:-true}" "${MOCK_RELEASE_PRERELEASE:-false}"
-        asset_count=${MOCK_RELEASE_ASSET_COUNT:-30}
+        asset_count=${MOCK_RELEASE_ASSET_COUNT:-40}
         asset_index=0
         while IFS= read -r asset_name; do
             [[ -n "$asset_name" ]] || continue
@@ -2309,7 +2324,7 @@ CI_RUN_PY
         [[ ${MOCK_RELEASE_PRESENT:-true} == true ]] || exit 44
         if [[ $* == *'(.assets | length)'* ]]; then
             printf '%s\\t%s\\t%s\\n' "${MOCK_RELEASE_DRAFT:-true}" \
-                "${MOCK_RELEASE_PRERELEASE:-false}" "${MOCK_RELEASE_ASSET_COUNT:-34}"
+                "${MOCK_RELEASE_PRERELEASE:-false}" "${MOCK_RELEASE_ASSET_COUNT:-44}"
         elif [[ $* == *'@tsv'* ]]; then
             printf '%s\\t%s\\t%s\\n' "$MOCK_RELEASE_TARGET" \
                 "${MOCK_RELEASE_DRAFT:-true}" "${MOCK_RELEASE_PRERELEASE:-false}"
@@ -2332,7 +2347,7 @@ CI_RUN_PY
                         "$(( ${MOCK_RELEASE_ID:-777777} + record_index ))" "$release_tag" \
                         "$MOCK_RELEASE_TARGET" "${MOCK_RELEASE_DRAFT:-true}" \
                         "${MOCK_RELEASE_PRERELEASE:-false}"
-                    asset_count=${MOCK_RELEASE_ASSET_COUNT:-30}
+                    asset_count=${MOCK_RELEASE_ASSET_COUNT:-40}
                     for ((asset_index=1; asset_index<=asset_count; asset_index++)); do
                         [[ $asset_index -eq 1 ]] || printf ','
                         printf '{"id":%s,"name":"fixture-%s","size":1,"digest":"sha256:%064d"}' \
@@ -2814,6 +2829,10 @@ elif (
                     release.get("prerelease"),
                 )
             ))
+elif 'error("ambiguous ARM archive")' in normalized:
+    records = [a for a in data["assets"] if a["name"] == "tr300-aarch64-pc-windows-msvc.zip" and a["size"] > 0]
+    if len(records) != 1: raise SystemExit(5)
+    emit(records[0]["digest"])
 elif ".id == $id and .tag_name == $tag" in normalized:
     condition = (
         data.get("id") == variables.get("id") and
@@ -2821,8 +2840,8 @@ elif ".id == $id and .tag_name == $tag" in normalized:
         data.get("target_commitish") == variables.get("sha") and
         data.get("draft") is True and data.get("prerelease") is False
     )
-    if "(.assets | length) == 30" in normalized:
-        condition = condition and len(data.get("assets", [])) == 30
+    if "(.assets | length) == 40" in normalized:
+        condition = condition and len(data.get("assets", [])) == 40
     require(condition)
 elif ".target_commitish == $sha" in normalized:
     assets = data.get("assets", [])
@@ -2905,10 +2924,8 @@ def fixture_environment(mock_bin: Path, output: Path, log: Path) -> dict[str, st
             "MOCK_CURRENT_ASSETS": "\n".join(
                 (
                     "dist-manifest.json",
-                    "tr300-x86_64-pc-windows-msvc.msi",
-                    "tr300-x86_64-pc-windows-msvc-corporate.msi",
-                    "tr300-x86_64-pc-windows-msvc-setup.exe",
-                    "tr300-x86_64-pc-windows-msvc-corporate-setup.exe",
+                    *WINDOWS_RELEASE_PAYLOADS,
+                    "tr300-aarch64-pc-windows-msvc.zip",
                     "tr300-installer.ps1",
                     "tr300-dist-installer.ps1",
                     "tr300-x86_64-pc-windows-msvc.zip",
@@ -4061,7 +4078,7 @@ def write_macos_publisher_jq(bin_dir: Path) -> None:
                 .upstream_run_attempt == $windows_attempt and
                 .windows_artifact_id == $windows_artifact and
                 .windows_artifact_digest == $windows_digest and
-                (.release_assets | length) == 30 and
+                (.release_assets | length) == 40 and
                 ([.release_assets[] | select(.name == "tr300-installer.sh")] | length) == 1 and
                 ([.release_assets[] | select(.name == "tr300-installer.sh")][0] |
                   .digest == $managed_digest and .size == $managed_size) and
@@ -4253,7 +4270,7 @@ def write_macos_publisher_jq(bin_dir: Path) -> None:
                     and data.get("upstream_run_attempt") == variables.get("windows_attempt")
                     and data.get("windows_artifact_id") == variables.get("windows_artifact")
                     and data.get("windows_artifact_digest") == variables.get("windows_digest")
-                    and len(records) == 30
+                    and len(records) == 40
                     and bound_release_asset(records, "tr300-installer.sh", variables.get("managed_digest"), variables.get("managed_size"))
                     and bound_release_asset(records, "tr300-dist-installer.sh", variables.get("dist_digest"), variables.get("dist_size"))
                     and bound_release_asset(records, "tr300-aarch64-apple-darwin.tar.xz", variables.get("arm_digest"), variables.get("arm_size"))
@@ -4488,10 +4505,10 @@ def write_macos_publisher_gh(bin_dir: Path) -> None:
                     raise SystemExit(98)
                 run_id = endpoint.split("/actions/runs/", 1)[1].split("/", 1)[0]
                 run = config["runs"][run_id]
-                jobs = [{"id": index, "name": name, "status": "completed", "conclusion": conclusion,
+                jobs = [{"id": index, "name": name, "status": "completed", "conclusion": conclusion, "labels": ["windows-11-arm"] if name == "Test (Windows ARM64)" else [],
                          "run_id": run["id"], "run_attempt": run["run_attempt"], "head_sha": run["head_sha"]}
                         for index, (name, conclusion) in enumerate((("CI gate", "success"), ("Full CI qualification", "success"),
-                                                 ("Documentation CI qualification", "skipped")), start=1)]
+                                                 ("Documentation CI qualification", "skipped"), ("Test (Windows ARM64)", "success")), start=1)]
                 write_json([{"total_count": len(jobs), "jobs": jobs}])
             elif endpoint.startswith(f"{repository_prefix}/actions/runs/") and endpoint.endswith("/artifacts?per_page=100"):
                 run_id = endpoint.split("/actions/runs/", 1)[1].split("/", 1)[0]
@@ -5130,7 +5147,7 @@ def run_macos_publisher_case(
             release = json.loads(
                 (state / "release.json").read_text(encoding="utf-8")
             )
-            if release.get("draft") is not False or len(release.get("assets", [])) != 34:
+            if release.get("draft") is not False or len(release.get("assets", [])) != 44:
                 raise AssertionError(f"{name}: final release state changed: {release!r}")
             release_names = {record["name"] for record in release["assets"]}
             expected_names = {
@@ -5169,7 +5186,7 @@ def run_macos_publisher_case(
             if len(download_calls) != 1 or not any(
                 "actions/workflows/ci.yml/runs?" in endpoint for endpoint in api_endpoints
             ):
-                raise AssertionError(f"{name}: collision did not reach the frozen 30-asset inventory")
+                raise AssertionError(f"{name}: collision did not reach the frozen 40-asset inventory")
 
 
 def check_macos_publisher_jq_literal_fidelity(publisher: str) -> None:
@@ -5308,7 +5325,7 @@ def run_full_ci_qualification_fixtures(
     run["run_attempt"] = 2
 
     def job(name: str, conclusion: str = "success") -> dict[str, object]:
-        job_id = {"CI gate": 1, "Full CI qualification": 2, "Documentation CI qualification": 3}[name]
+        job_id = {"CI gate": 1, "Full CI qualification": 2, "Documentation CI qualification": 3, "Test (Windows ARM64)": 4}[name]
         return {"id": job_id, "name": name, "status": "completed", "conclusion": conclusion,
                 "run_id": 777, "run_attempt": 2, "head_sha": TRUSTED_SHA}
 
@@ -5316,7 +5333,7 @@ def run_full_ci_qualification_fixtures(
         "valid-second-page", "missing-gate", "missing-full", "skipped-gate",
         "skipped-full", "failed-full", "cancelled-full", "pending-full",
         "duplicate-full", "wrong-run", "wrong-attempt", "wrong-sha",
-        "docs-only", "malformed-pages", "changed-run-attempt", "changed-run-result",
+        "docs-only", "missing-arm", "wrong-arm-host", "arm-failed", "malformed-pages", "changed-run-attempt", "changed-run-result",
         "wrong-run-source", "wrong-run-workflow", "wrong-run-repository",
         "incomplete-pages", "malformed-job", "duplicate-job-id", "both-modes",
         "missing-docs-marker", "duplicate-docs-marker",
@@ -5356,7 +5373,8 @@ def run_full_ci_qualification_fixtures(
                 before, after = json.loads(json.dumps(run)), json.loads(json.dumps(run))
                 gate, full = job("CI gate"), job("Full CI qualification")
                 docs = job("Documentation CI qualification", "skipped")
-                pages: object = [{"jobs": [gate]}, {"jobs": [full, docs]}]
+                arm = {**job("Test (Windows ARM64)"), "labels": ["windows-11-arm"]}
+                pages: object = [{"jobs": [gate]}, {"jobs": [full, docs, arm]}]
                 if mutation == "missing-gate":
                     pages[0]["jobs"] = []
                 elif mutation == "missing-full":
@@ -5379,6 +5397,12 @@ def run_full_ci_qualification_fixtures(
                     docs["conclusion"] = "success"
                 elif mutation == "both-modes":
                     docs["conclusion"] = "success"
+                elif mutation == "missing-arm":
+                    pages[1]["jobs"].remove(arm)
+                elif mutation == "wrong-arm-host":
+                    arm["labels"] = ["windows-latest"]
+                elif mutation == "arm-failed":
+                    arm["conclusion"] = "failure"
                 elif mutation == "missing-docs-marker":
                     pages[1]["jobs"].remove(docs)
                 elif mutation == "duplicate-docs-marker":
@@ -5448,7 +5472,7 @@ def check_actual_resolvers(
     )
     windows_publisher = extract_named_run(
         windows,
-        "Revalidate custody and publish the fixed six assets",
+        "Revalidate custody and publish the fixed sixteen assets",
         WINDOWS_WORKFLOW.name,
     )
     macos_resolver = extract_named_run(
@@ -5591,6 +5615,7 @@ def check_actual_resolvers(
         "release_id": "777777",
         "release_run_id": RELEASE_RUN_ID,
         "release_run_attempt": RELEASE_RUN_ATTEMPT,
+        "arm_archive_digest": "sha256:" + "0" * 64,
     }
     windows_cases = [
         ("lightweight automatic", {}, True, windows_outputs),
@@ -5741,7 +5766,7 @@ def check_actual_resolvers(
         "MOCK_RELEASE_RUN_TAG": "main",
         "MOCK_RELEASE_DRAFT": "true",
         "MOCK_RELEASE_PRERELEASE": "false",
-        "MOCK_RELEASE_ASSET_COUNT": "30",
+        "MOCK_RELEASE_ASSET_COUNT": "40",
         "MOCK_LATEST_TAG": "v4.2.2",
     }
     public_validation_outputs = {
@@ -5760,7 +5785,7 @@ def check_actual_resolvers(
         "MOCK_RELEASE_RUN_TAG": "main",
         "MOCK_RELEASE_DRAFT": "false",
         "MOCK_RELEASE_PRERELEASE": "false",
-        "MOCK_RELEASE_ASSET_COUNT": "34",
+        "MOCK_RELEASE_ASSET_COUNT": "44",
         "MOCK_LATEST_TAG": "v4.3.0",
     }
     validation_cases = [
@@ -5971,7 +5996,7 @@ def check_actual_resolvers(
             {
                 **private_validation_run,
                 "MOCK_RELEASE_DRAFT": "false",
-                "MOCK_RELEASE_ASSET_COUNT": "34",
+                "MOCK_RELEASE_ASSET_COUNT": "44",
             },
             False,
             None,
@@ -5981,7 +6006,7 @@ def check_actual_resolvers(
             {
                 **public_validation_run,
                 "MOCK_RELEASE_DRAFT": "true",
-                "MOCK_RELEASE_ASSET_COUNT": "30",
+                "MOCK_RELEASE_ASSET_COUNT": "40",
                 "MOCK_LATEST_TAG": "v4.2.2",
             },
             False,
@@ -6059,7 +6084,7 @@ printf 'attempt=%s\n' "$validation_run_attempt" >> "$GITHUB_OUTPUT"
         )
 
     macos_publisher_cases = (
-        ("exact 30+4 asset publication", None, True),
+        ("exact 40+4 asset publication", None, True),
         ("private release tag mutation", "release-tag-mismatch", False),
         ("stale native proof attempt", "stale-native-attempt", False),
         (
@@ -6549,7 +6574,7 @@ def check_windows_validation_provenance(workflow: str) -> None:
         f"uses: {DOWNLOAD_ARTIFACT_ACTION}",
         'gh api "repos/$repo/releases/$release_id"',
         '.id == $id and .tag_name == $tag and .target_commitish == $sha',
-        '[[ "$release_draft" == false && "$release_prerelease" == false && "$asset_count" == 34 ]]',
+        '[[ "$release_draft" == false && "$release_prerelease" == false && "$asset_count" == 44 ]]',
         "direct authenticated candidate transition",
         "private draft leaked into public updater discovery",
     ):
@@ -6710,6 +6735,7 @@ def check_windows_validation_provenance(workflow: str) -> None:
     ):
         require(prepare, needle, f"{label} normalized byte custody")
     require(attest, "needs:\n      - resolve\n      - prepare-validation-inputs\n      - channels", label)
+    require(attest, "      - arm64-channels", f"{label} native ARM64 acceptance")
     require(attest, 'result: "success"', f"{label} proof result")
     if "([+-].*)?" in workflow:
         raise AssertionError(
@@ -6768,7 +6794,7 @@ def check_windows_publish_boundary(workflow: str) -> None:
     for needle in (
         'gh api "repos/$EXPECTED_REPOSITORY/releases/$release_id"',
         "dist-manifest.json",
-        "tr300-x86_64-pc-windows-msvc.msi",
+        "tr300-aarch64-pc-windows-msvc.zip",
         "upstream cargo-dist release is incomplete; missing asset",
     ):
         require(resolver, needle, f"{label} no-checkout F20 guard")
@@ -6848,7 +6874,7 @@ def check_windows_publish_boundary(workflow: str) -> None:
 
     executable = extract_named_run(
         publisher,
-        "Revalidate custody and publish the fixed six assets",
+        "Revalidate custody and publish the fixed sixteen assets",
         f"{label} publisher",
     )
     require(executable, STABLE_TAG_PATTERN, f"{label} publisher")
@@ -8195,12 +8221,12 @@ def check_macos_publish_boundary(workflow: str) -> None:
             f"{label}: managed-wrapper manifest/draft custody does not precede publication"
         )
     require(executable, "actions/workflows/ci.yml/runs?event=push", f"{label} exact CI rebind")
-    if executable.count("(.release_assets | length) == 30") != 1:
+    if executable.count("(.release_assets | length) == 40") != 1:
         raise AssertionError(
-            f"{label}: publisher must require exactly 30 manifest release assets"
+            f"{label}: publisher must require exactly 40 manifest release assets"
         )
-    require(executable, '[[ ${#existing_assets[@]} -eq 30 ]]', f"{label} draft inventory")
-    require(executable, '[[ ${#final_entries[@]} -eq 34 ]]', f"{label} final inventory")
+    require(executable, '[[ ${#existing_assets[@]} -eq 40 ]]', f"{label} draft inventory")
+    require(executable, '[[ ${#final_entries[@]} -eq 44 ]]', f"{label} final inventory")
     require(executable, "sha256sum -c sha256.sum", f"{label} final checksums")
     require(executable, "-F draft=false -f make_latest=true", f"{label} atomic promotion")
     require(executable, "find \"$ASSET_DIRECTORY\"", f"{label} publisher")
@@ -8411,29 +8437,33 @@ def run_crates_ci_mode_fixtures(workflow: str) -> None:
     base_jobs = [{"name": name, "status": "completed", "conclusion": conclusion,
                   "run_id": 444444, "run_attempt": 2, "head_sha": TRUSTED_SHA}
                  for name, conclusion in (("CI gate", "success"), ("Full CI qualification", "success"),
-                                          ("Documentation CI qualification", "skipped"))]
+                                          ("Documentation CI qualification", "skipped"), ("Test (Windows ARM64)", "success"))]
+    base_jobs[-1]["labels"] = ["windows-11-arm"]
     for identifier, job in enumerate(base_jobs, start=1):
         job["id"] = identifier
     cases: list[tuple[str, object, object, str | None]] = []
-    cases.append(("full", run, [{"total_count": 3, "jobs": base_jobs}], "full"))
+    cases.append(("full", run, [{"total_count": 4, "jobs": base_jobs}], "full"))
     docs = json.loads(json.dumps(base_jobs))
     docs[1]["conclusion"], docs[2]["conclusion"] = "skipped", "success"
-    cases.append(("docs", run, [{"total_count": 3, "jobs": docs}], "docs"))
+    cases.append(("docs", run, [{"total_count": 3, "jobs": docs[:3]}], "docs"))
     for field, value in (("run_attempt", 1), ("run_id", 777777), ("head_sha", "e" * 40), ("status", "in_progress")):
         jobs = json.loads(json.dumps(base_jobs))
         jobs[1][field] = value
-        cases.append((f"wrong marker {field}", run, [{"total_count": 3, "jobs": jobs}], None))
+        cases.append((f"wrong marker {field}", run, [{"total_count": 4, "jobs": jobs}], None))
     for label, jobs in (("both success", base_jobs[:2] + [{**base_jobs[2], "conclusion": "success"}]),
                         ("both skipped", [base_jobs[0], {**base_jobs[1], "conclusion": "skipped"}, base_jobs[2]]),
+                        ("missing arm", base_jobs[:3]),
+                        ("skipped arm", [*base_jobs[:3], {**base_jobs[3], "conclusion": "skipped"}]),
+                        ("wrong arm host", [*base_jobs[:3], {**base_jobs[3], "labels": ["windows-latest"]}]),
                         ("duplicate gate", base_jobs + [base_jobs[0]]),
                         ("missing gate", base_jobs[1:]),
                         ("failed gate", [{**base_jobs[0], "conclusion": "failure"}, *base_jobs[1:]])):
         cases.append((label, run, [{"total_count": len(jobs), "jobs": jobs}], None))
     cases.extend([
-        ("partial pagination", run, [{"total_count": 4, "jobs": base_jobs}], None),
+        ("partial pagination", run, [{"total_count": 5, "jobs": base_jobs}], None),
         ("malformed pages", run, {"jobs": base_jobs}, None),
-        ("later run attempt", {**run, "run_attempt": 3}, [{"total_count": 3, "jobs": base_jobs}], None),
-        ("foreign run", {**run, "head_repository": {"full_name": "other/repo"}}, [{"total_count": 3, "jobs": base_jobs}], None),
+        ("later run attempt", {**run, "run_attempt": 3}, [{"total_count": 4, "jobs": base_jobs}], None),
+        ("foreign run", {**run, "head_repository": {"full_name": "other/repo"}}, [{"total_count": 4, "jobs": base_jobs}], None),
     ])
     with tempfile.TemporaryDirectory(prefix="tr300-ci-mode-") as temporary:
         run_path, jobs_path = Path(temporary) / "run.json", Path(temporary) / "jobs.json"
@@ -8924,8 +8954,9 @@ def check_implicit_collector_process_contract() -> None:
 def run_dist_runner_fixtures() -> None:
     arm = {"targets": ["aarch64-apple-darwin"], "runner": "macos-15", "host": "aarch64-apple-darwin"}
     intel = {"targets": ["x86_64-apple-darwin"], "runner": "macos-15-intel", "host": "x86_64-apple-darwin"}
+    windows = {"targets": ["aarch64-pc-windows-msvc"], "runner": "windows-11-arm", "host": "aarch64-pc-windows-msvc"}
     cases = [
-        ("native Apple runners", [arm, intel], True),
+        ("native platform runners", [arm, intel], True),
         ("retired ARM runner", [{**arm, "runner": "macos-14"}, intel], False),
         ("ARM on Intel runner", [{**arm, "runner": "macos-15-intel"}, intel], False),
         ("Intel on ARM runner", [arm, {**intel, "runner": "macos-15"}], False),
@@ -8941,6 +8972,8 @@ def run_dist_runner_fixtures() -> None:
     with tempfile.TemporaryDirectory(prefix="tr300-dist-runners-") as directory:
         manifest = Path(directory) / "dist-plan.json"
         fixtures = []
+        cases = [(name, [*entries, windows] if entries is not None else None, succeeds) for name, entries, succeeds in cases]
+        cases.extend([("missing native Windows", [arm, intel], False), ("emulated Windows runner", [arm, intel, {**windows, "runner": "windows-latest"}], False)])
         for name, entries, succeeds in cases:
             payload = {"ci": {"github": {"artifacts_matrix": {"include": entries}}}} if entries is not None else {}
             fixtures.append((name, payload, succeeds))
@@ -8949,7 +8982,7 @@ def run_dist_runner_fixtures() -> None:
             ("extra runner dimension", {"runner": ["macos-14"]}),
             ("extra target dimension", {"targets": [["aarch64-apple-darwin"]]}),
         ):
-            fixtures.append((name, {"ci": {"github": {"artifacts_matrix": {"include": [arm, intel], **extra}}}}, False))
+            fixtures.append((name, {"ci": {"github": {"artifacts_matrix": {"include": [arm, intel, windows], **extra}}}}, False))
         for name, payload, succeeds in fixtures:
             manifest.write_text(json.dumps(payload), encoding="utf-8", newline="\n")
             result = subprocess.run(
@@ -9242,6 +9275,7 @@ if ($isccSignature.Status -ne [System.Management.Automation.SignatureStatus]::Va
     for workflow, label in ((release, "Release"), (ci, "CI")):
         require(workflow, "@TR300_WINDOWS_ARCHIVE_SHA256@/${windows_archive_sha256}/g", f"{label} archive-bound wrapper rendering")
         require(workflow, "Tr300WindowsArchiveSha256 = '${windows_archive_sha256}'", f"{label} archive-bound wrapper verification")
+        require(workflow, "@TR300_WINDOWS_ARM64_ARCHIVE_SHA256@/", f"{label} ARM64 archive binding")
     require(release, '$OUTPUT_DIRECTORY/tr300-x86_64-pc-windows-msvc.zip', "Release Windows archive producer")
     require(windows_validation, "Tr300WindowsArchiveSha256 = '${windows_archive_sha256}'", "Windows frozen archive binding")
 

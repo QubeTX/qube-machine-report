@@ -1,6 +1,6 @@
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
-.TH tr300 1  "tr300 5.3.0"
+.TH tr300 1  "tr300 5.4.0"
 .SH NAME
 tr300 \- TR\-300 Machine Report \- Cross\-platform system information
 .SH SYNOPSIS
@@ -55,7 +55,7 @@ Print help (see a summary with \*(Aq\-h\*(Aq)
 Print version
 .TP
 [\fIACTION\fR]
-Optional command: fast, config, update, install, uninstall, or help
+Optional command: fast, gpu, config, update, install, uninstall, or help
 .br
 
 .br
@@ -70,6 +70,8 @@ config: Open terminal settings (Left/Right arrow keys cycle report modes, Enter 
 .IP \(bu 2
 fast: Run a fast report that fits the current interactive terminal
 .IP \(bu 2
+gpu: Show a snapshot of the graphics adapters and their available sensors
+.IP \(bu 2
 help: Show the full command reference and examples
 .IP \(bu 2
 uninstall: Open the uninstall menu for profile\-only or Complete removal
@@ -78,6 +80,8 @@ uninstall: Open the uninstall menu for profile\-only or Complete removal
 .nf
   tr300                 Show the default report (initially Full)
   tr300 fast            Fit a quick report to this terminal
+  tr300 gpu             Show activity, memory, and sensors per graphics adapter
+  tr300 gpu \-\-json      Print the GPU snapshot as JSON
   tr300 \-f \-\-json       Print fast collection as JSON
   tr300 \-\-report        Save a full Markdown report in Downloads
   tr300 \-\-config        Set the default and manage auto\-run
@@ -91,7 +95,7 @@ uninstall: Open the uninstall menu for profile\-only or Complete removal
   \-f now selects Fast. The \-\-full option was removed. With Fast configured
   as the default, choose Show a full report in the configuration menu.
 .SH VERSION
-v5.3.0
+v5.4.0
 .SH AUTHORS
 Emmett S <hey@emmetts.dev>
 .SH SEE ALSO

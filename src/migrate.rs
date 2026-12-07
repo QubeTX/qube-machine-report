@@ -221,7 +221,7 @@ fn resolve_cargo_bin_dir(opts: &MigrateOptions) -> Option<PathBuf> {
 /// compared case-insensitively for the drive-letter and ordinary
 /// case-insensitive-volume contract used by the supported installers.
 #[cfg(windows)]
-fn same_path(left: &Path, right: &Path) -> bool {
+pub(crate) fn same_path(left: &Path, right: &Path) -> bool {
     let left = left.canonicalize().unwrap_or_else(|_| left.to_path_buf());
     let right = right.canonicalize().unwrap_or_else(|_| right.to_path_buf());
     let left = left.to_string_lossy();
@@ -739,7 +739,7 @@ fn native_installer_owns_report(binary: &Path, report: &Path) -> bool {
         .as_ref()
         .is_some_and(|expected| same_path(bin, expected));
     if !global && !corporate {
-        return false;
+        return corporate_msi_owns_report(report);
     }
     let Some(prefix) = bin.parent() else {
         return false;
@@ -774,6 +774,17 @@ fn native_installer_owns_report(binary: &Path, report: &Path) -> bool {
         }
     }
     msi_component_matches(upgrade_code, report_component, report)
+}
+
+#[cfg(windows)]
+pub(crate) fn corporate_msi_owns_report(report: &Path) -> bool {
+    // Corporate permits a custom destination. The MSI service binds this
+    // permanent component to a specific product and absolute report.exe.
+    msi_component_matches(
+        "{93F465CB-7F66-4930-A773-FDA017E8FD64}",
+        "{2EB04231-F655-42C0-863E-D5ED46E6C41B}",
+        report,
+    )
 }
 
 #[cfg(windows)]

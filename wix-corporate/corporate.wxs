@@ -75,6 +75,16 @@
 -->
 
 <Wix xmlns='http://schemas.microsoft.com/wix/2006/wi'>
+    <?ifdef SetupExe ?>
+        <?define DeliveryChannel = "exe-corporate" ?>
+    <?else ?>
+        <?define DeliveryChannel = "msi-corporate" ?>
+    <?endif ?>
+    <?if $(sys.BUILDARCH) = arm64 ?>
+        <?define MinimumInstaller = "500" ?>
+    <?else ?>
+        <?define MinimumInstaller = "450" ?>
+    <?endif ?>
 
     <Product
         Id='*'
@@ -89,7 +99,7 @@
             Keywords='Installer'
             Description='Cross-platform system information report (Corporate Edition, per-user install)'
             Manufacturer='Emmett S'
-            InstallerVersion='450'
+            InstallerVersion='$(var.MinimumInstaller)'
             Languages='1033'
             Compressed='yes'
             InstallScope='perUser'
@@ -114,9 +124,24 @@
         <MajorUpgrade
             Schedule='afterInstallInitialize'
             AllowDowngrades='yes'/>
+        <?if $(sys.BUILDARCH) = arm64 ?>
+            <?define ArmRepairGuid = "303C766C-41B2-4271-A27B-5EA4B763D74A" ?>
+            <?define ArmMsiName = "tr300-aarch64-pc-windows-msvc-corporate.msi" ?>
+            <?include $(sys.SOURCEFILEDIR)..\wix\arm-repair-source.wxi ?>
+        <?endif ?>
 
         <Media Id='1' Cabinet='media1.cab' EmbedCab='yes' DiskPrompt='CD-ROM #1'/>
+        <?ifdef SetupExe ?>
+            <Property Id='ARPCOMMENTS' Value='TR-300 native ARM64 setup'/>
+        <?endif ?>
         <Property Id='DiskPrompt' Value='tr300 (Corporate Edition) Installation'/>
+        <?if $(sys.BUILDARCH) = arm64 ?>
+            <Binary Id='CorporateRootHelper' SourceFile='$(var.CorporateRootHelper)'/>
+            <CustomAction Id='ResolveCorporateRoot' BinaryKey='CorporateRootHelper' DllEntry='ResolveCorporateRoot' Execute='immediate' Return='check'/>
+            <InstallUISequence>
+                <Custom Action='ResolveCorporateRoot' After='FindRelatedProducts'>WIX_UPGRADE_DETECTED AND NOT APPLICATIONFOLDER</Custom>
+            </InstallUISequence>
+        <?endif ?>
         <Property Id='CONFLICTING_INNO_UNINSTALL'>
             <RegistrySearch Id='FindConflictingCorporateInno'
                 Root='HKCU'
@@ -171,14 +196,14 @@
                             Key='Software\TR300'
                             Name='InstallSource'
                             Type='string'
-                            Value='msi-corporate'
+                            Value='$(var.DeliveryChannel)'
                             KeyPath='yes'/>
                         <RegistryValue
                             Root='HKCU'
                             Key='Software\TR300'
                             Name='InstallSourceCorporate'
                             Type='string'
-                            Value='msi-corporate'/>
+                            Value='$(var.DeliveryChannel)'/>
                         </Component>
                         <Directory Id='Bin' Name='bin'>
                             <Component Id='Path' Guid='13D45AEB-3A5D-471C-B185-63DB3B897C66' KeyPath='yes'>
@@ -227,6 +252,9 @@
 
             <ComponentRef Id='binary0'/>
             <ComponentRef Id='binaryReport'/>
+            <?if $(sys.BUILDARCH) = arm64 ?>
+                <ComponentRef Id='ArmRepairSource'/>
+            <?endif ?>
             <ComponentRef Id='InstallSourceMarker'/>
 
             <Feature
@@ -268,6 +296,9 @@
             Impersonate='yes'
             Return='check'/>
         <InstallExecuteSequence>
+            <?if $(sys.BUILDARCH) = arm64 ?>
+                <Custom Action='ResolveCorporateRoot' After='FindRelatedProducts'>WIX_UPGRADE_DETECTED AND NOT APPLICATIONFOLDER</Custom>
+            <?endif ?>
             <Custom Action='PreflightCargoOwnership' Before='InstallInitialize'>
                 <![CDATA[NOT Installed]]>
             </Custom>

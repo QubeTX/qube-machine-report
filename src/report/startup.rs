@@ -151,7 +151,7 @@ fn section(label: &str, remote: bool) -> Section {
 
 // Cap both the per-character and string width. Some terminal emulators display
 // emoji sequences as several glyphs while others combine them.
-fn fit(value: &str, width: usize) -> String {
+pub(super) fn fit(value: &str, width: usize) -> String {
     let mut used = 0;
     let mut result = String::new();
     for ch in value.chars() {
@@ -201,6 +201,15 @@ fn render(
     let mut facts = Vec::new();
     visit_table_rows(info, config, |entry| {
         let Some((label, value)) = entry else { return };
+        if !info.gpu_readings.is_empty()
+            && (label == "GPU"
+                || label == "GPUs"
+                || label
+                    .strip_prefix("GPU ")
+                    .is_some_and(|n| n.parse::<usize>().is_ok()))
+        {
+            return;
+        }
         // Disk and memory totals already include percentages. Keep unrelated
         // default-route and SSH endpoint facts distinct when they differ.
         if matches!(label, "DISK USAGE" | "USAGE" | "SSH CLIENT" | "HOSTNAME")
@@ -219,6 +228,12 @@ fn render(
             facts.push((label.to_owned(), value.to_owned()));
         }
     });
+    if !info.gpu_readings.is_empty() {
+        let separator = if config.is_ascii() { " | " } else { " · " };
+        let width = available.saturating_sub(4).min(64);
+        let summary = super::gpu_line(&info.gpu_readings, width, config.is_ascii(), separator);
+        facts.push(("GPU".into(), summary));
+    }
     if let Some(name) = &session.alternate_name {
         facts.push(("MACHINE NAME".to_owned(), name.clone()));
     }
@@ -334,6 +349,19 @@ fn render(
             }
         }
         previous = Some(label.as_str());
+        let gpu_value;
+        let value = if label == "GPU" && !info.gpu_readings.is_empty() {
+            let room = if framed {
+                width - 19
+            } else {
+                width.saturating_sub(label_width.max(label.len()) + 1)
+            };
+            let separator = if config.is_ascii() { " | " } else { " · " };
+            gpu_value = super::gpu_line(&info.gpu_readings, room, config.is_ascii(), separator);
+            &gpu_value
+        } else {
+            value
+        };
         if framed {
             output.push_str(&renderer.render_row(label, &fit(value, width - 19)));
         } else {

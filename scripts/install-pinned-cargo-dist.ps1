@@ -4,6 +4,26 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# cargo-dist 0.31.0 predates a native Windows ARM64 distribution. Run its
+# checksum-pinned Windows x64 tooling under emulation; Rust still builds the
+# native target selected by the release matrix.
+if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64') {
+    $archive = Join-Path $env:RUNNER_TEMP 'cargo-dist-v0.31.0-x64.zip'
+    $location = Join-Path $env:RUNNER_TEMP 'tr300-dist-tool'
+    Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/axodotdev/cargo-dist/releases/download/v0.31.0/cargo-dist-x86_64-pc-windows-msvc.zip' -OutFile $archive
+    if ((Get-FileHash -LiteralPath $archive).Hash -ne 'A14E17557B269B101405E0CC6B647581D56313C954A51C7FDDD423BBA21E17B2') {
+        throw 'cargo-dist Windows x64 archive checksum mismatch'
+    }
+    New-Item -ItemType Directory -Path $location -ErrorAction Stop | Out-Null
+    Expand-Archive -LiteralPath $archive -DestinationPath $location
+    $executable = Join-Path $location 'dist.exe'
+    if ((& $executable --version) -cne 'cargo-dist 0.31.0' -or $LASTEXITCODE -ne 0) {
+        throw 'cargo-dist Windows x64 binary failed its version check'
+    }
+    $location | Out-File -LiteralPath $env:GITHUB_PATH -Append -Encoding utf8
+    return
+}
+
 $installer = Join-Path $env:RUNNER_TEMP 'cargo-dist-installer-v0.31.0.ps1'
 Invoke-WebRequest -UseBasicParsing `
     -Uri 'https://github.com/axodotdev/cargo-dist/releases/download/v0.31.0/cargo-dist-installer.ps1' `

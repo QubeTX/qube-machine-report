@@ -314,7 +314,7 @@ jobs:
               > "$RUNNER_TEMP/windows-private-release.json"
             jq -e --argjson id "$release_id" --arg tag "$tag" --arg sha "$source_sha" '
               .id == $id and .tag_name == $tag and .target_commitish == $sha and
-              .draft == true and .prerelease == false and (.assets | length) == 30
+              .draft == true and .prerelease == false and (.assets | length) == 40
             ' "$RUNNER_TEMP/windows-private-release.json" >/dev/null
             assets=$(jq -r '.assets[].name' "$RUNNER_TEMP/windows-private-release.json")
           else
@@ -324,7 +324,7 @@ jobs:
               gh api "repos/$repo/releases/tags/$tag" \
                 --jq '[.draft, .prerelease, (.assets | length)] | @tsv'
             )
-            [[ "$release_draft" == false && "$release_prerelease" == false && "$asset_count" == 34 ]]
+            [[ "$release_draft" == false && "$release_prerelease" == false && "$asset_count" == 44 ]]
             [[ "$(gh api "repos/$repo/releases/latest" --jq .tag_name)" == "$tag" ]]
           fi
           current_required=(
@@ -332,9 +332,14 @@ jobs:
             tr300-x86_64-pc-windows-msvc-corporate.msi
             tr300-x86_64-pc-windows-msvc-setup.exe
             tr300-x86_64-pc-windows-msvc-corporate-setup.exe
+            tr300-aarch64-pc-windows-msvc.msi
+            tr300-aarch64-pc-windows-msvc-corporate.msi
+            tr300-aarch64-pc-windows-msvc-setup.exe
+            tr300-aarch64-pc-windows-msvc-corporate-setup.exe
             tr300-installer.ps1
             tr300-dist-installer.ps1
             tr300-x86_64-pc-windows-msvc.zip
+            tr300-aarch64-pc-windows-msvc.zip
           )
           previous_required=(
             tr300-x86_64-pc-windows-msvc.msi
@@ -448,18 +453,28 @@ jobs:
             tr300-aarch64-unknown-linux-gnu.tar.xz tr300-aarch64-unknown-linux-gnu.tar.xz.sha256
             tr300-dist-installer.ps1 tr300-dist-installer.sh tr300-installer.ps1 tr300-installer.sh
             tr300-x86_64-apple-darwin.tar.xz tr300-x86_64-apple-darwin.tar.xz.sha256
-            tr300-x86_64-pc-windows-msvc.msi tr300-x86_64-pc-windows-msvc.msi.sha256
+            tr300-aarch64-pc-windows-msvc.zip tr300-aarch64-pc-windows-msvc.zip.sha256
             tr300-x86_64-pc-windows-msvc.zip tr300-x86_64-pc-windows-msvc.zip.sha256
             tr300-x86_64-unknown-linux-gnu.tar.xz tr300-x86_64-unknown-linux-gnu.tar.xz.sha256
             tr300-x86_64-unknown-linux-musl.tar.xz tr300-x86_64-unknown-linux-musl.tar.xz.sha256
           )
           windows_names=(
+            tr300-x86_64-pc-windows-msvc.msi
+            tr300-x86_64-pc-windows-msvc.msi.sha256
             tr300-x86_64-pc-windows-msvc-corporate.msi
             tr300-x86_64-pc-windows-msvc-corporate.msi.sha256
             tr300-x86_64-pc-windows-msvc-setup.exe
             tr300-x86_64-pc-windows-msvc-setup.exe.sha256
             tr300-x86_64-pc-windows-msvc-corporate-setup.exe
             tr300-x86_64-pc-windows-msvc-corporate-setup.exe.sha256
+            tr300-aarch64-pc-windows-msvc.msi
+            tr300-aarch64-pc-windows-msvc.msi.sha256
+            tr300-aarch64-pc-windows-msvc-corporate.msi
+            tr300-aarch64-pc-windows-msvc-corporate.msi.sha256
+            tr300-aarch64-pc-windows-msvc-setup.exe
+            tr300-aarch64-pc-windows-msvc-setup.exe.sha256
+            tr300-aarch64-pc-windows-msvc-corporate-setup.exe
+            tr300-aarch64-pc-windows-msvc-corporate-setup.exe.sha256
           )
           macos_names=(
             tr300-universal-apple-darwin.pkg
@@ -543,6 +558,10 @@ jobs:
               $records[0].digest | sub("^sha256:"; "")
             else error("unexpected Windows archive asset count") end
           ' "$work_directory/release-before.json")
+          arm64_archive_sha256=$(sha256sum "$OUTPUT_DIRECTORY/tr300-aarch64-pc-windows-msvc.zip")
+          arm64_archive_sha256=${arm64_archive_sha256%% *}
+          grep -Fqx "\$Tr300WindowsArm64ArchiveSha256 = '${arm64_archive_sha256}'" \
+            "$OUTPUT_DIRECTORY/tr300-installer.ps1"
           [[ "$windows_archive_sha256" =~ ^[0-9a-f]{64}$ ]]
           [[ "$shell_dist_sha256" =~ ^[0-9a-f]{64}$ &&
              "$powershell_dist_sha256" =~ ^[0-9a-f]{64}$ ]]
@@ -1635,6 +1654,99 @@ jobs:
           Remove-Item -LiteralPath $managedReport -Force
           Remove-Item -LiteralPath "$env:LOCALAPPDATA\tr300\tr300-receipt.json" -Force
 
+  arm64-channels:
+    name: Native Windows ARM64 portable, managed, MSI and EXE upgrades
+    needs: [resolve, prepare-validation-inputs]
+    runs-on: windows-11-arm
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Check out the release validation harness
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.resolve.outputs.source_sha }}
+          persist-credentials: false
+      - name: Download the immutable validation inputs
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: ${{ needs.prepare-validation-inputs.outputs.artifact_id }}
+          path: candidate
+
+      - name: Rebind candidate files to the frozen draft manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARTIFACT_ID: ${{ needs.prepare-validation-inputs.outputs.artifact_id }}
+          ARTIFACT_DIGEST: ${{ needs.prepare-validation-inputs.outputs.artifact_digest }}
+          EXPECTED_RUN_ID: ${{ github.run_id }}
+          EXPECTED_TAG: ${{ needs.resolve.outputs.tag }}
+          EXPECTED_SHA: ${{ needs.resolve.outputs.source_sha }}
+          VALIDATION_MODE: ${{ needs.resolve.outputs.validation_mode }}
+          REPOSITORY: ${{ github.repository }}
+        shell: pwsh
+        run: |
+          if ($env:ARTIFACT_ID -notmatch '^[1-9][0-9]*$' -or
+              $env:ARTIFACT_DIGEST -notmatch '^[0-9a-f]{64}$') {
+            throw 'validation input artifact identity is malformed'
+          }
+          $artifact = gh api "repos/$env:REPOSITORY/actions/artifacts/$env:ARTIFACT_ID" |
+            ConvertFrom-Json
+          if ($artifact.id -ne [long]$env:ARTIFACT_ID -or
+              $artifact.name -ne 'windows-validation-inputs' -or $artifact.expired -or
+              $artifact.digest -ne "sha256:$env:ARTIFACT_DIGEST" -or
+              $artifact.workflow_run.id -ne [long]$env:EXPECTED_RUN_ID -or
+              $artifact.workflow_run.head_sha -ne $env:EXPECTED_SHA) {
+            throw 'validation input artifact no longer has the trusted identity'
+          }
+          $manifest = Get-Content candidate\validation-input-manifest.json -Raw | ConvertFrom-Json
+          if ($manifest.schema_version -ne 1 -or $manifest.tag -ne $env:EXPECTED_TAG -or
+              $manifest.source_sha -ne $env:EXPECTED_SHA -or
+              $manifest.validation_mode -ne $env:VALIDATION_MODE) {
+            throw 'validation input manifest provenance mismatch'
+          }
+          foreach ($asset in $manifest.release_assets) {
+            $path = Join-Path candidate $asset.name
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or
+                (Get-Item -LiteralPath $path).Length -ne [long]$asset.size) {
+              throw "missing or size-mismatched frozen asset: $($asset.name)"
+            }
+            $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($asset.digest -ne "sha256:$actual") {
+              throw "frozen asset digest mismatch: $($asset.name)"
+            }
+          }
+
+      - name: Freeze preceding published installers for ARM64 upgrade checks
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_TAG: ${{ needs.resolve.outputs.previous_tag }}
+        run: |
+          $baseline = gh release view $env:PREVIOUS_TAG --repo $env:GITHUB_REPOSITORY --json assets,tagName,isDraft,isPrerelease | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $baseline.tagName -ne $env:PREVIOUS_TAG -or $baseline.isDraft -or $baseline.isPrerelease) { throw 'Invalid public baseline' }
+          $names = @('tr300-installer.ps1','tr300-dist-installer.ps1','tr300-x86_64-pc-windows-msvc.zip','tr300-x86_64-pc-windows-msvc.msi','tr300-x86_64-pc-windows-msvc-corporate.msi')
+          # The first ARM64 release only has an x64 public predecessor. Every
+          # newer baseline must provide the complete native installer family.
+          if ([version]$env:PREVIOUS_TAG.Substring(1) -ge [version]'5.4.0') {
+            $names += @('tr300-aarch64-pc-windows-msvc.zip','tr300-aarch64-pc-windows-msvc.msi','tr300-aarch64-pc-windows-msvc-corporate.msi','tr300-aarch64-pc-windows-msvc-setup.exe','tr300-aarch64-pc-windows-msvc-corporate-setup.exe')
+          }
+          $null = New-Item -ItemType Directory prior
+          foreach ($name in $names) {
+            $records = @($baseline.assets | Where-Object name -CEQ $name)
+            if ($records.Count -ne 1 -or $records[0].size -le 0 -or $records[0].digest -cnotmatch '^sha256:[0-9a-f]{64}$') { throw "Invalid baseline asset $name" }
+            gh release download $env:PREVIOUS_TAG --repo $env:GITHUB_REPOSITORY --dir prior --pattern $name
+            if ($LASTEXITCODE -ne 0) { throw "Missing baseline asset $name" }
+            $item = Get-Item -LiteralPath (Join-Path prior $name)
+            if ($records[0].size -ne $item.Length -or $records[0].digest -ne "sha256:$((Get-FileHash -LiteralPath $item.FullName).Hash)") { throw "Public baseline bytes changed: $name" }
+          }
+
+      - name: Exercise native installers, upgrades and repair
+        env:
+          VALIDATION_MODE: ${{ needs.resolve.outputs.validation_mode }}
+          PREVIOUS_VERSION: ${{ needs.resolve.outputs.previous_version }}
+        shell: pwsh
+        run: ./scripts/test-windows-arm64-lifecycle.ps1 -AssetDirectory candidate -Mode $env:VALIDATION_MODE -PreviousDirectory prior -PreviousVersion $env:PREVIOUS_VERSION
+
   attest-private-validation:
     name: Attest exact private-draft Windows acceptance
     if: needs.resolve.outputs.validation_mode == 'private'
@@ -1642,6 +1754,7 @@ jobs:
       - resolve
       - prepare-validation-inputs
       - channels
+      - arm64-channels
       - fresh-format-choice
       - managed-cli-choice
     runs-on: ubuntu-24.04
@@ -1688,7 +1801,7 @@ jobs:
               .upstream_run_attempt == $windows_attempt and
               .windows_artifact_id == $windows_artifact and
               .windows_artifact_digest == $windows_digest and
-              (.release_assets | length) == 30
+              (.release_assets | length) == 40
             ' "$manifest" >/dev/null
           mkdir -m 700 "$PROOF_DIRECTORY"
           cp "$manifest" "$PROOF_DIRECTORY/validation-input-manifest.json"

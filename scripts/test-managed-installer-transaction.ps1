@@ -373,6 +373,10 @@ try {
     $rawText = @'
 param()
 $app_name = 'tr300'
+function Get-TargetTriple($platforms) {
+    throw 'native target was not bound'
+}
+if ((Get-TargetTriple @{}) -ne $env:TR300_GUARD_TARGET) { throw 'selected archive has the wrong architecture' }
 $url = $env:TR300_GUARD_ARCHIVE_URI
 $dir_path = Join-Path ([IO.Path]::GetTempPath()) 'guard-fixture.zip'
 $wc = New-Object Net.WebClient
@@ -388,6 +392,13 @@ $wc = New-Object Net.WebClient
     [IO.File]::WriteAllText($rawFixture, $rawText)
     $Tr300DistInstallerSha256 = Get-Tr300Sha256 $rawFixture
     $Tr300WindowsArchiveSha256 = Get-Tr300Sha256 $archive
+    $Tr300WindowsArm64ArchiveSha256 = '0' * 64
+    $env:TR300_GUARD_TARGET = 'x86_64-pc-windows-msvc'
+    if ((Get-Tr300NativeMachine) -eq 0xaa64) {
+        $Tr300WindowsArm64ArchiveSha256 = $Tr300WindowsArchiveSha256
+        $Tr300WindowsArchiveSha256 = '0' * 64
+        $env:TR300_GUARD_TARGET = 'aarch64-pc-windows-msvc'
+    }
     New-Tr300GuardedDistInstaller $rawFixture $guardedFixture
     $modulePlant = Join-Path $fixture 'modules\Microsoft.PowerShell.Archive'
     $null = New-Item -ItemType Directory -Path $modulePlant -Force
@@ -530,7 +541,7 @@ fn main() {
             if ($rule.IdentityReference.Value -notin $permitted) { throw 'private staging grants access to an unexpected identity' }
         }
     } finally {
-        $nativeBase = if ($elevated) { [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles) } else { [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData) }
+        $nativeBase = if ($elevated) { Get-Tr300NativeProgramFiles } else { [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData) }
         if (-not ([IO.Path]::GetFullPath($privateStage).StartsWith(([IO.Path]::GetFullPath($nativeBase).TrimEnd('\') + '\tr300-managed-install-'), [StringComparison]::OrdinalIgnoreCase))) { throw 'private staging cleanup escaped its native base' }
         Remove-Item -LiteralPath $privateStage -Recurse -Force
     }

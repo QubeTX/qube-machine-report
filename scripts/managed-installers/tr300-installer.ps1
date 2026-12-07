@@ -20,6 +20,7 @@ $Tr300Tag = '@TR300_TAG@'
 $Tr300Version = '@TR300_VERSION@'
 $Tr300DistInstallerSha256 = '@TR300_DIST_INSTALLER_SHA256@'
 $Tr300WindowsArchiveSha256 = '@TR300_WINDOWS_ARCHIVE_SHA256@'
+$Tr300WindowsArm64ArchiveSha256 = '@TR300_WINDOWS_ARM64_ARCHIVE_SHA256@'
 $Tr300ReleaseBase = "https://github.com/QubeTX/qube-machine-report/releases/download/$Tr300Tag"
 $Tr300RecoveryUrl = 'https://github.com/QubeTX/qube-machine-report/releases/latest'
 $Tr300EntryPath = [string]$env:PATH
@@ -88,8 +89,62 @@ function Assert-Tr300DistInstallerHash {
     }
 }
 
+function Get-Tr300NativeMachine {
+    if (-not ('Tr300.ManagedInstaller.Host' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace Tr300.ManagedInstaller {
+    public static class Host {
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool IsWow64Process2(IntPtr process, out ushort guest, out ushort native);
+    }
+}
+'@
+    }
+    [uint16]$guest = 0
+    [uint16]$native = 0
+    if (-not [Tr300.ManagedInstaller.Host]::IsWow64Process2([IntPtr]::new(-1), [ref]$guest, [ref]$native)) {
+        throw 'Windows could not identify the native operating system architecture'
+    }
+    if ($native -notin @(0x8664, 0xaa64)) { throw "Unsupported native Windows machine type $native" }
+    return $native
+}
+
+function Get-Tr300RegistryValues([Microsoft.Win32.RegistryHive]$Hive, [Microsoft.Win32.RegistryView]$View, [string]$Path, [string[]]$Names) {
+    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($Hive, $View)
+    try {
+        $key = $base.OpenSubKey($Path)
+        if (-not $key) { return $null }
+        try {
+            $properties = @{}
+            foreach ($name in $Names) { $properties[$name] = $key.GetValue($name, $null) }
+            return [pscustomobject]$properties
+        } finally { $key.Dispose() }
+    } finally { $base.Dispose() }
+}
+
+function Get-Tr300NativeProgramFiles {
+    $dir = (Get-Tr300RegistryValues LocalMachine Registry64 'SOFTWARE\Microsoft\Windows\CurrentVersion' @('ProgramFilesDir')).ProgramFilesDir
+    if (-not $dir -or -not [IO.Path]::IsPathRooted($dir)) { throw 'Windows did not provide its native Program Files path' }
+    return $dir
+}
+
+function Assert-Tr300NativeBinary([string]$Path) {
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Path))
+    try {
+        if ($reader.ReadUInt16() -ne 0x5a4d) { throw "Invalid Windows executable: $Path" }
+        $reader.BaseStream.Position = 0x3c
+        $reader.BaseStream.Position = $reader.ReadUInt32()
+        if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne (Get-Tr300NativeMachine)) {
+            throw "Installed executable does not match the native Windows architecture: $Path"
+        }
+    } finally { $reader.Dispose() }
+}
+
 function New-Tr300GuardedDistInstaller([string]$Source, [string]$Destination) {
-    if ($Tr300WindowsArchiveSha256 -cnotmatch '\A[0-9a-f]{64}\z') {
+    if ($Tr300WindowsArchiveSha256 -cnotmatch '\A[0-9a-f]{64}\z' -or
+        $Tr300WindowsArm64ArchiveSha256 -cnotmatch '\A[0-9a-f]{64}\z') {
         throw 'the managed installer has an invalid embedded Windows archive checksum'
     }
     $stream = [IO.File]::Open($Source, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
@@ -108,7 +163,8 @@ function New-Tr300GuardedDistInstaller([string]$Source, [string]$Destination) {
     $downloadAnchor = '  $wc.downloadFile($url, $dir_path)'
     $extractedAnchor = '  # Let the next step know what to copy'
     $startupAnchor = '$app_name = ''tr300'''
-    foreach ($anchor in @($startupAnchor, $downloadAnchor, $extractedAnchor)) {
+    $targetAnchor = 'function Get-TargetTriple($platforms) {'
+    foreach ($anchor in @($startupAnchor, $targetAnchor, $downloadAnchor, $extractedAnchor)) {
         if ([regex]::Matches($sourceText, ('(?m)^' + [regex]::Escape($anchor) + '\r?$')).Count -ne 1) {
             throw 'the pinned cargo-dist Windows archive guard anchors changed'
         }
@@ -128,7 +184,16 @@ function New-Tr300GuardedDistInstaller([string]$Source, [string]$Destination) {
       throw 'the downloaded Windows archive checksum did not match this release'
     }
 '@
-    $guard = $guard.Replace('@ARCHIVE_SHA256@', $Tr300WindowsArchiveSha256)
+    $archiveHash = $Tr300WindowsArchiveSha256
+    $targetTriple = 'x86_64-pc-windows-msvc'
+    if ((Get-Tr300NativeMachine) -eq 0xaa64) {
+        $archiveHash = $Tr300WindowsArm64ArchiveSha256
+        $targetTriple = 'aarch64-pc-windows-msvc'
+    }
+    # cargo-dist 0.31 can select the emulated architecture in Windows PowerShell.
+    # Bind both its download and its receipt to the same native target.
+    $sourceText = $sourceText.Replace($targetAnchor, ($targetAnchor + [Environment]::NewLine + "  return '$targetTriple'"))
+    $guard = $guard.Replace('@ARCHIVE_SHA256@', $archiveHash)
     $closeGuard = @'
   } finally { $tr300ArchiveGuard.Dispose() }
 '@
@@ -149,7 +214,7 @@ function Invoke-Tr300DistInstaller([string]$Script, [string]$TempRoot, [bool]$Sk
     }
     $system = [Environment]::SystemDirectory
     $windows = [IO.Directory]::GetParent($system).FullName
-    $programs = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)
+    $programs = Get-Tr300NativeProgramFiles
     $info = New-Object Diagnostics.ProcessStartInfo
     $info.FileName = $launcher
     $info.UseShellExecute = $false
@@ -178,7 +243,7 @@ function New-Tr300PrivateStaging {
     $principal = New-Object Security.Principal.WindowsPrincipal($identity)
     $elevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     $base = if ($elevated) {
-        [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)
+        Get-Tr300NativeProgramFiles
     } else {
         [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
     }
@@ -277,8 +342,8 @@ namespace Tr300.ManagedInstaller {
     $families = @(
         [pscustomobject]@{
             UpgradeCode = '{5CD540A8-AD16-4B0F-8CE4-51FF641DE181}'; Channel = 'msi-global'; Elevated = $true
-            Binary = (Join-Path $env:ProgramFiles 'tr300\bin\tr300.exe')
-            Report = (Join-Path $env:ProgramFiles 'tr300\bin\report.exe')
+            Binary = (Join-Path (Get-Tr300NativeProgramFiles) 'tr300\bin\tr300.exe')
+            Report = (Join-Path (Get-Tr300NativeProgramFiles) 'tr300\bin\report.exe')
             ReportComponent = '{8281A044-4A65-476C-890B-EF7A012E5F25}'
         },
         [pscustomobject]@{
@@ -306,16 +371,31 @@ namespace Tr300.ManagedInstaller {
             [uint32]$componentLength = $componentPath.Capacity
             $componentState = [Tr300.ManagedInstaller.NativeMsi]::MsiGetComponentPath(
                 $productCode.ToString(), $family.ReportComponent, $componentPath, [ref]$componentLength)
-            $reportOwned = $componentState -eq 3 -and
-                $componentPath.ToString().Equals($family.Report, [StringComparison]::OrdinalIgnoreCase)
+            $report = $family.Report
+            $binary = $family.Binary
+            $registeredReport = $componentPath.ToString()
+            $reportOwned = $componentState -eq 3 -and $registeredReport.Equals($report, [StringComparison]::OrdinalIgnoreCase)
+            if (-not $family.Elevated -and $componentState -eq 3 -and
+                [IO.Path]::IsPathRooted($registeredReport) -and
+                [IO.Path]::GetFileName($registeredReport) -ieq 'report.exe' -and
+                [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($registeredReport)) -ieq 'bin') {
+                $reportOwned = $true
+                $report = $registeredReport
+                $binary = Join-Path ([IO.Path]::GetDirectoryName($report)) 'tr300.exe'
+            }
+            $hive = if ($family.Elevated) { 'LocalMachine' } else { 'CurrentUser' }
+            $arp = "Software\Microsoft\Windows\CurrentVersion\Uninstall\$productCode"
+            $comments = (Get-Tr300RegistryValues $hive Registry64 $arp @('Comments')).Comments
+            $delivery = $family.Channel
+            if ($comments -ceq 'TR-300 native ARM64 setup') { $delivery = $delivery.Replace('msi-', 'exe-') }
             $products += [pscustomobject]@{
                 Kind = 'msi'
-                Channel = $family.Channel
+                Channel = $delivery
                 Elevated = $family.Elevated
                 ProductCode = $productCode.ToString()
                 Uninstaller = Get-Tr300TrustedMsiExecPath
-                Binary = $family.Binary
-                Report = $family.Report
+                Binary = $binary
+                Report = $report
                 ReportOwned = $reportOwned
             }
         }
@@ -332,17 +412,17 @@ function ConvertFrom-Tr300UninstallString([string]$Value) {
 function Get-Tr300InnoProducts {
     $families = @(
         [pscustomobject]@{
-            Key = 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{AB14223F-2693-4EC2-824F-BF53CC32D061}_is1'
-            Channel = 'exe-global'; Elevated = $true; Root = (Join-Path $env:ProgramFiles 'tr300')
+            Hive = 'LocalMachine'; View = 'Registry64'; Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{AB14223F-2693-4EC2-824F-BF53CC32D061}_is1'
+            Channel = 'exe-global'; Elevated = $true; Root = (Join-Path (Get-Tr300NativeProgramFiles) 'tr300')
             DisplayName = 'tr300'; Publisher = 'Emmett S'
         },
         [pscustomobject]@{
-            Key = 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\{AB14223F-2693-4EC2-824F-BF53CC32D061}_is1'
-            Channel = 'exe-global'; Elevated = $true; Root = (Join-Path $env:ProgramFiles 'tr300')
+            Hive = 'LocalMachine'; View = 'Registry32'; Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{AB14223F-2693-4EC2-824F-BF53CC32D061}_is1'
+            Channel = 'exe-global'; Elevated = $true; Root = (Join-Path (Get-Tr300NativeProgramFiles) 'tr300')
             DisplayName = 'tr300'; Publisher = 'Emmett S'
         },
         [pscustomobject]@{
-            Key = 'Registry::HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{76A253EB-3A17-4730-9C54-5BE755A9BC4C}_is1'
+            Hive = 'CurrentUser'; View = 'Registry64'; Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{76A253EB-3A17-4730-9C54-5BE755A9BC4C}_is1'
             Channel = 'exe-corporate'; Elevated = $false; Root = (Join-Path $env:LOCALAPPDATA 'Programs\tr300')
             DisplayName = 'tr300 (Corporate Edition)'; Publisher = 'Emmett S'
         }
@@ -350,8 +430,8 @@ function Get-Tr300InnoProducts {
     $products = @()
     $seen = @{}
     foreach ($family in $families) {
-        if (-not (Test-Path -LiteralPath $family.Key)) { continue }
-        $entry = Get-ItemProperty -LiteralPath $family.Key
+        $entry = Get-Tr300RegistryValues $family.Hive $family.View $family.Key @('DisplayName','Publisher','UninstallString','InstallLocation','DisplayVersion')
+        if (-not $entry) { continue }
         $uninstaller = ConvertFrom-Tr300UninstallString ([string]$entry.UninstallString)
         if (-not $uninstaller) {
             throw "recognized $($family.Channel) registration has no uninstaller"
@@ -640,6 +720,7 @@ function Get-Tr300ManagedBinary {
     }
     # Native commands update the global automatic variable. A caller's local
     # or script-scoped LASTEXITCODE can shadow that result in nested scripts.
+    Assert-Tr300NativeBinary $binary
     $versionOutput = @(& $binary --version)
     $versionExitCode = $global:LASTEXITCODE
     $reported = $versionOutput | Select-Object -First 1
@@ -650,6 +731,7 @@ function Get-Tr300ManagedBinary {
     if (-not (Test-Path -LiteralPath $report -PathType Leaf)) {
         throw "managed report command is missing: $report"
     }
+    Assert-Tr300NativeBinary $report
     $reportVersionOutput = @(& $report --version)
     $reportVersionExitCode = $global:LASTEXITCODE
     $reportVersion = $reportVersionOutput | Select-Object -First 1
