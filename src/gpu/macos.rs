@@ -73,16 +73,21 @@ pub(crate) fn parse(snapshot: &Value) -> Vec<Adapter> {
                 gpu.dedicated_total_bytes =
                     display_text(item, "spdisplays_vram").and_then(memory_bytes);
             }
+            gpu.shared_limit_bytes =
+                display_text(item, "spdisplays_vram_shared").and_then(memory_bytes);
             gpu.gpu_cores = item["sppci_cores"]
                 .as_u64()
                 .or_else(|| display_text(item, "sppci_cores")?.parse().ok());
             gpu.metal = display_text(item, "spdisplays_metal")
                 .or_else(|| display_text(item, "spdisplays_mtlgpufamilysupport"))
+                .or_else(|| display_text(item, "spdisplays_metalfamily"))
                 .map(|value| {
-                    value
-                        .strip_prefix("spdisplays_")
-                        .unwrap_or(value)
-                        .replace('_', " ")
+                    let value = value.strip_prefix("spdisplays_").unwrap_or(value);
+                    if let Some(family) = value.strip_prefix("mtlgpufamilymac") {
+                        format!("Mac GPU family {family}")
+                    } else {
+                        value.replace('_', " ")
+                    }
                 });
             for display in item["spdisplays_ndrvs"].as_array().into_iter().flatten() {
                 if display_text(display, "spdisplays_online") == Some("spdisplays_no") {
@@ -107,7 +112,7 @@ mod tests {
         let snapshot = serde_json::json!({"SPDisplaysDataType":[
             {"sppci_model":"Apple M2","sppci_cores":"10","spdisplays_ndrvs":[{"_name":"Studio","_spdisplays_pixels":"5120 x 2880"}]},
             {"sppci_model":"AMD Radeon","spdisplays_vram":"8 GB"},
-            {"sppci_model":"Intel Iris","spdisplays_vram_shared":"1536 MB"}
+            {"sppci_model":"Intel Iris","spdisplays_vram_shared":"1536 MB","spdisplays_metalfamily":"spdisplays_mtlgpufamilymac2"}
         ]});
         let devices = parse(&snapshot);
         assert_eq!(devices[0].unified_memory, Some(true));
@@ -115,5 +120,7 @@ mod tests {
         assert_eq!(devices[0].displays, ["Studio (5120 x 2880)"]);
         assert_eq!(devices[1].dedicated_total_bytes, Some(8 << 30));
         assert_eq!(devices[2].dedicated_total_bytes, None);
+        assert_eq!(devices[2].shared_limit_bytes, Some(1536 << 20));
+        assert_eq!(devices[2].metal.as_deref(), Some("Mac GPU family 2"));
     }
 }
