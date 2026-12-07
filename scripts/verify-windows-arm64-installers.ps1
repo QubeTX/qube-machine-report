@@ -16,8 +16,37 @@ $encoding = [Text.Encoding]::Latin1
 $expectedFiles = @{exe0 = 'tr300.exe'; exeReport = 'report.exe'}
 $digests = @{}
 $productCodes = [Collections.Generic.HashSet[guid]]::new()
+$corporateHelpers = [Collections.Generic.HashSet[string]]::new()
 
-function Assert-ArmImage([byte[]]$Image, [string]$Name, [switch]$Gui) {
+function Get-ImageOffset($Headers, [int]$Rva, [int]$Size, [int]$Length) {
+    $offset = 0
+    $entry = [Reflection.PortableExecutable.DirectoryEntry]::new($Rva,$Size)
+    if ($Rva -le 0 -or -not $Headers.TryGetDirectoryOffset($entry,[ref]$offset) -or $offset -gt $Length-$Size) {
+        throw 'Invalid PE export address'
+    }
+    return $offset
+}
+
+function Assert-ActionExport([byte[]]$Image, $Headers, [string]$Action) {
+    $export = $Headers.PEHeader.ExportTableDirectory
+    if (($Headers.CoffHeader.Characteristics -band 0x2000) -eq 0 -or $export.Size -lt 40) { throw "Expected an MSI action DLL exporting $Action" }
+    $dir = Get-ImageOffset $Headers $export.RelativeVirtualAddress 40 $Image.Length
+    # The helper has one named export and no other entry points for MSI to call.
+    if ([BitConverter]::ToUInt32($Image,$dir+20) -ne 1 -or [BitConverter]::ToUInt32($Image,$dir+24) -ne 1) { throw "Expected one exported action ($Action)" }
+    $functions = Get-ImageOffset $Headers ([BitConverter]::ToInt32($Image,$dir+28)) 4 $Image.Length
+    $names = Get-ImageOffset $Headers ([BitConverter]::ToInt32($Image,$dir+32)) 4 $Image.Length
+    $ordinals = Get-ImageOffset $Headers ([BitConverter]::ToInt32($Image,$dir+36)) 2 $Image.Length
+    $nameOffset = Get-ImageOffset $Headers ([BitConverter]::ToInt32($Image,$names)) ($Action.Length+1) $Image.Length
+    $entryRva = [BitConverter]::ToInt32($Image,$functions)
+    $section = $Headers.GetContainingSectionIndex($entryRva)
+    if ([Text.Encoding]::ASCII.GetString($Image,$nameOffset,$Action.Length) -cne $Action -or
+        $Image[$nameOffset+$Action.Length] -ne 0 -or [BitConverter]::ToUInt16($Image,$ordinals) -ne 0 -or
+        $section -lt 0 -or ($Headers.SectionHeaders[$section].SectionCharacteristics -band 0x20000000) -eq 0) {
+        throw "The MSI action $Action does not resolve to exported executable code"
+    }
+}
+
+function Assert-ArmImage([byte[]]$Image, [string]$Name, [switch]$Gui, [string]$MsiAction) {
     if ($Image.Length -lt 64 -or [BitConverter]::ToUInt16($Image,0) -ne 0x5a4d) { throw "Missing PE header in $Name" }
     $pe = [BitConverter]::ToInt32($Image,0x3c)
     if ($pe -lt 64 -or $pe -gt $Image.Length-94 -or [BitConverter]::ToUInt32($Image,$pe) -ne 0x4550 -or
@@ -28,6 +57,7 @@ function Assert-ArmImage([byte[]]$Image, [string]$Name, [switch]$Gui) {
     $reader = [Reflection.PortableExecutable.PEReader]::new([IO.MemoryStream]::new($Image,$false))
     try {
         $headers = $reader.PEHeaders
+        if ($MsiAction) { Assert-ActionExport $Image $headers $MsiAction }
         foreach ($delay in $false,$true) {
             if ($delay) {
                 $directory = $headers.PEHeader.DelayImportTableDirectory
@@ -108,12 +138,13 @@ function Get-MsiMap($Database, [string]$Sql) {
     return $map
 }
 
-function Read-MsiStream($Database, [string]$Name) {
+function Read-MsiStream($Database, [string]$Name, [switch]$Optional) {
     $sql = 'SELECT `Data` FROM `_Streams` WHERE `Name`=''{0}''' -f $Name
     $view = $Database.OpenView($sql)
     try {
         $null = $view.Execute()
         $record = $view.Fetch()
+        if (-not $record -and $Optional) { return }
         if (-not $record) { throw "Missing MSI stream $Name" }
         try {
             $size = $record.DataSize(1)
@@ -152,6 +183,36 @@ function Assert-Cabinet([byte[]]$Cabinet, [string]$Work) {
     }
 }
 
+function Assert-CorporateFolderAction($Database, [bool]$Corporate) {
+    $action = 'ResolveCorporateRoot'
+    $helper = Read-MsiStream $Database 'Binary.CorporateRootHelper' -Optional
+    $links = Get-MsiMap $Database 'SELECT `Action`,`Source` FROM `CustomAction` WHERE `Source`=''CorporateRootHelper'''
+    $binding = Get-MsiMap $Database 'SELECT `Type`,`Target` FROM `CustomAction` WHERE `Action`=''ResolveCorporateRoot'''
+    if ($Corporate) {
+        if (!$helper -or $links.Count -ne 1 -or $links[$action] -cne 'CorporateRootHelper' -or $binding['1'] -cne $action) {
+            throw "Corporate MSI requires a checked immediate DLL action for $action"
+        }
+        Assert-ArmImage $helper 'Corporate folder action' -MsiAction $action
+        [void]$corporateHelpers.Add((Get-Sha256 $helper))
+        if ($corporateHelpers.Count -ne 1) { throw 'Corporate MSI and EXE contain different folder action DLLs' }
+    } elseif ($helper -or $links.Count -or $binding.Count) {
+        throw 'Unexpected Corporate folder action in Global MSI'
+    }
+    foreach ($table in 'InstallUISequence','InstallExecuteSequence') {
+        $schedule = Get-MsiMap $Database ('SELECT `Action`,`Sequence` FROM `{0}`' -f $table)
+        if ($Corporate) {
+            $conditions = Get-MsiMap $Database ('SELECT `Action`,`Condition` FROM `{0}` WHERE `Action`=''ResolveCorporateRoot''' -f $table)
+            if ($conditions[$action] -cne 'WIX_UPGRADE_DETECTED AND NOT APPLICATIONFOLDER' -or
+                -not $schedule.ContainsKey('FindRelatedProducts') -or -not $schedule.ContainsKey('CostFinalize') -or
+                [int]$schedule[$action] -le [int]$schedule['FindRelatedProducts'] -or [int]$schedule[$action] -ge [int]$schedule['CostFinalize']) {
+                throw "Unexpected Corporate folder action sequence or condition in $table"
+            }
+        } elseif ($schedule.ContainsKey($action)) {
+            throw "Unexpected Global folder action sequence in $table"
+        }
+    }
+}
+
 function Assert-Package([string]$Path, [string]$Edition, [string]$Format, [string]$Work) {
     $db = $installer.OpenDatabase($Path,0)
     try {
@@ -161,6 +222,7 @@ function Assert-Package([string]$Path, [string]$Edition, [string]$Format, [strin
         } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($summary) }
         $props = Get-MsiMap $db 'SELECT `Property`,`Value` FROM `Property`'
         $corp = $Edition -eq 'Corporate'
+        Assert-CorporateFolderAction $db $corp
         $name = if ($corp) { 'tr300 (Corporate Edition)' } else { 'tr300' }
         $upgrade = if ($corp) { '{93F465CB-7F66-4930-A773-FDA017E8FD64}' } else { '{5CD540A8-AD16-4B0F-8CE4-51FF641DE181}' }
         if ($props['ProductName'] -cne $name -or $props['ProductVersion'] -cne $Version -or $props['UpgradeCode'] -ine $upgrade) { throw "Wrong MSI product identity: $Path" }

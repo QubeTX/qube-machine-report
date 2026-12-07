@@ -54,6 +54,11 @@ function Assert-Machine([string]$Path, [int]$ExpectedMachine) {
 function Assert-Commands([string]$Bin, [string]$Version, [int]$Machine = 0xaa64) {
     foreach ($name in 'tr300.exe','report.exe') {
         $file = Join-Path $Bin $name
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+            $owners = @(Get-Owners | Select-Object DisplayName,DisplayVersion,InstallLocation,PSChildName,Comments)
+            Write-Host "Registered TR-300 owners: $(ConvertTo-Json -InputObject $owners -Compress)"
+            throw "Missing installed command at $file"
+        }
         Assert-Machine $file $Machine
         if ((& $file --version) -cne "tr300 $Version" -or $LASTEXITCODE -ne 0) { throw "Wrong binary version: $file" }
     }
@@ -119,6 +124,7 @@ if ($BuildFromSource) {
     & "$PSScriptRoot/verify-windows-arm64-installers.ps1" -BinaryDirectory $bin -InstallerDirectory $AssetDirectory -Version $version
 } else {
     $AssetDirectory = (Resolve-Path -LiteralPath $AssetDirectory).Path
+    if ($PreviousDirectory) { $PreviousDirectory = (Resolve-Path -LiteralPath $PreviousDirectory).Path }
     $zip = Join-Path $AssetDirectory "$base.zip"
     $expanded = Join-Path $scratch 'portable'
     Expand-Archive -LiteralPath $zip -DestinationPath $expanded

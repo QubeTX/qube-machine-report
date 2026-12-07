@@ -136,15 +136,11 @@
         <?endif ?>
         <Property Id='DiskPrompt' Value='tr300 (Corporate Edition) Installation'/>
         <?if $(sys.BUILDARCH) = arm64 ?>
-            <!-- FindRelatedProducts identifies the same-edition ProductCode
-                 before AppSearch. Both the existing x64 MSI and the ARM64
-                 package record the selected application root at this key. -->
-            <Property Id='PREVIOUSCORPORATEROOT'>
-                <RegistrySearch Id='RegisteredCorporateRoot' Root='HKCU'
-                    Key='Software\Microsoft\Windows\CurrentVersion\Uninstall\[WIX_UPGRADE_DETECTED]'
-                    Name='InstallLocation' Type='directory' Win64='yes'/>
-            </Property>
-            <SetProperty Id='APPLICATIONFOLDER' Value='[PREVIOUSCORPORATEROOT]' After='AppSearch'><![CDATA[WIX_UPGRADE_DETECTED AND PREVIOUSCORPORATEROOT AND NOT APPLICATIONFOLDER]]></SetProperty>
+            <Binary Id='CorporateRootHelper' SourceFile='$(var.CorporateRootHelper)'/>
+            <CustomAction Id='ResolveCorporateRoot' BinaryKey='CorporateRootHelper' DllEntry='ResolveCorporateRoot' Execute='immediate' Return='check'/>
+            <InstallUISequence>
+                <Custom Action='ResolveCorporateRoot' After='FindRelatedProducts'>WIX_UPGRADE_DETECTED AND NOT APPLICATIONFOLDER</Custom>
+            </InstallUISequence>
         <?endif ?>
         <Property Id='CONFLICTING_INNO_UNINSTALL'>
             <RegistrySearch Id='FindConflictingCorporateInno'
@@ -300,6 +296,9 @@
             Impersonate='yes'
             Return='check'/>
         <InstallExecuteSequence>
+            <?if $(sys.BUILDARCH) = arm64 ?>
+                <Custom Action='ResolveCorporateRoot' After='FindRelatedProducts'>WIX_UPGRADE_DETECTED AND NOT APPLICATIONFOLDER</Custom>
+            <?endif ?>
             <Custom Action='PreflightCargoOwnership' Before='InstallInitialize'>
                 <![CDATA[NOT Installed]]>
             </Custom>

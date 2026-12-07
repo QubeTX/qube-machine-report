@@ -59,12 +59,20 @@ try {
     $libdir = Join-Path $targetRoot "$target/release"
     $ready = Join-Path $scratch 'output'
     $null = New-Item -ItemType Directory -Path $ready
+    $linkerArgs = @()
+    if ($env:CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER) {
+        $linkerArgs = @('-C',"linker=$env:CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER")
+    }
+    $helper = Join-Path $scratch 'corporate-root.dll'
+    Invoke-BuildTool 'rustc' (@('--edition=2021','--crate-type=cdylib','--target',$target,'-C','opt-level=s','-C','strip=symbols','-Ctarget-feature=+crt-static') + $linkerArgs + @('wix-arm64/corporate_root.rs','-o',$helper))
+    Assert-Arm64Pe $helper
     foreach ($corporate in $false,$true) {
         $base = if ($corporate) { "tr300-$target-corporate" } else { "tr300-$target" }
         $template = if ($corporate) { 'wix-corporate/corporate.wxs' } else { 'wix/main.wxs' }
         foreach ($setup in $false,$true) {
             $obj = Join-Path $scratch "$base-$setup.wixobj"
             $defines = @('-nologo','-arch','arm64',"-dVersion=$Version","-dCargoTargetBinDir=$binary")
+            if ($corporate) { $defines += "-dCorporateRootHelper=$helper" }
             if ($setup) { $defines += '-dSetupExe=1' }
             Invoke-BuildTool (Join-Path $wix 'candle.exe') ($defines + @('-out',$obj,$template))
             $msi = if ($setup) { Join-Path $scratch "$base-embedded.msi" } else { Join-Path $ready "$base.msi" }
@@ -76,10 +84,7 @@ try {
                 $exe = Join-Path $ready "$base-setup.exe"
                 $rustArgs = @('--edition=2021','--target',$target,'-C','opt-level=s','-C','strip=symbols','-Ctarget-feature=+crt-static','-L',"dependency=$libdir/deps",'-L',"dependency=$targetRoot/release/deps",'--extern',"tr300=$libdir/libtr300.rlib")
                 foreach ($path in $nativeLibs) { $rustArgs += @('-L',$path) }
-                if ($env:CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER) {
-                    $rustArgs += @('-C',"linker=$env:CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER")
-                }
-                Invoke-BuildTool 'rustc' ($rustArgs + @('wix-arm64/setup.rs','-o',$exe))
+                Invoke-BuildTool 'rustc' ($rustArgs + $linkerArgs + @('wix-arm64/setup.rs','-o',$exe))
                 Assert-Arm64Pe $exe
                 # MSVC may emit a companion PDB. Only publish the two named outputs.
             }
