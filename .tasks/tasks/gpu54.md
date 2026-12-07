@@ -8,7 +8,7 @@ Active on `codex/gpu-arm64-release`.
 
 - 2026-12-07 — Started implementation after hardware investigation and approval of native Windows ARM64 installers and compact GPU activity in ordinary reports.
 
-- 2026-12-07 — Implemented the collectors and release producers. The two command names cross-linked for native Windows ARM64. Local Windows tests, cross-target Clippy and the documentation build passed. Preparing native hosted installer qualification.
+- 2026-12-07 — Implemented the collectors and release producers. The two command names cross-linked for native Windows ARM64. Local Windows tests, cross-target Clippy and the documentation build passed. PR 59 started native hosted installer qualification. Homepage PR 37 has a passing preview build.
 
 ## Verification
 

@@ -139,7 +139,8 @@ if ($PreviousDirectory -and (Test-Path (Join-Path $PreviousDirectory "$base.msi"
     $lockPattern = '(?m)(^name = "tr300"\r?\n)' + [regex]::Escape($search)
     if (([regex]::Matches($lockfile,$lockPattern)).Count -ne 1) { throw 'Cannot bind fixture lockfile version' }
     [IO.File]::WriteAllText($lock,[regex]::Replace($lockfile,$lockPattern,('$1'+$replace)))
-    $buildDir = Join-Path $scratch 'build'
+    $env:RUSTFLAGS = '-D warnings -Ctarget-feature=+crt-static'
+    $buildDir = $metadata.target_directory
     cargo build --locked --release --bins --target $target --target-dir $buildDir --manifest-path $toml
     if ($LASTEXITCODE -ne 0) { throw 'Native lower-version fixture build failed' }
     Build-Packages (Join-Path $buildDir "$target/release") $older $olderVersion
@@ -171,13 +172,22 @@ foreach ($edition in 'Global','Corporate') {
             Invoke-Setup $candidate @('/repair','/quiet','/norestart')
         }
         Assert-Commands $bin $version
+        if ($format -eq 'exe') {
+            # The unique EXE bootstrapper staging directory has already been
+            # removed. Repair by ProductCode must locate the installed MSI cache.
+            $cached = Join-Path $location 'InstallerSource/installer.msi'
+            if (-not (Test-Path -LiteralPath $cached -PathType Leaf)) { throw 'Registered offline MSI source is missing' }
+            Remove-Item -LiteralPath $report
+            Invoke-Setup $msiexec @('/fa',$owner.PSChildName,'/qn','/norestart')
+            Assert-Commands $bin $version
+        }
         $other = if ($format -eq 'msi') { 'exe' } else { 'msi' }
         Install-Package (Get-Packages $AssetDirectory $edition $other)
         $owner = Assert-Owner $edition $other $version
         Assert-Commands $bin $version
         if ($owner.PSChildName -notmatch '^\{[0-9A-Fa-f-]{36}\}$') { throw 'Missing MSI ProductCode' }
         Invoke-Setup $msiexec @('/x', $owner.PSChildName, '/qn','/norestart')
-        if (@(Get-Owners).Count -or (Test-Path $exe) -or (Test-Path $report)) { throw 'Native uninstall left registered commands' }
+        if (@(Get-Owners).Count -or (Test-Path $exe) -or (Test-Path $report) -or (Test-Path (Join-Path $location 'InstallerSource'))) { throw 'Native uninstall left registered commands' }
     }
     if ($PreviousDirectory -and (Test-Path (Get-Packages $PreviousDirectory $edition 'msi' 'tr300-x86_64-pc-windows-msvc'))) {
         $bin = Join-Path $root 'bin'
@@ -194,6 +204,18 @@ foreach ($edition in 'Global','Corporate') {
         $owner = Assert-Owner $edition 'msi' $version
         Assert-Commands $bin $version
         Invoke-Setup $msiexec @('/x',$owner.PSChildName,'/qn','/norestart')
+        if ($Mode -eq 'public') {
+            $sameVersion = Get-Packages $AssetDirectory $edition 'msi' 'tr300-x86_64-pc-windows-msvc'
+            Install-Package $sameVersion
+            Assert-Commands $bin $version 0x8664
+            $command = if ($edition -eq 'Global') { 'tr300.exe' } else { 'report.exe' }
+            $channel = "msi-$($edition.ToLowerInvariant())"
+            Assert-Update (Join-Path $bin $command) $channel $true
+            $owner = Assert-Owner $edition 'msi' $version
+            Assert-Commands $bin $version
+            Assert-Update (Join-Path $bin $command) $channel $false
+            Invoke-Setup $msiexec @('/x',$owner.PSChildName,'/qn','/norestart')
+        }
     }
 }
 
@@ -219,17 +241,86 @@ if ($PreviousDirectory) {
     Assert-Commands $commands[0].DirectoryName $PreviousVersion 0x8664
 }
 
+function Invoke-FrozenManaged([string]$Directory, [switch]$LegacyHost) {
+    $directory = (Resolve-Path -LiteralPath $Directory).Path
+    $env:TR300_DIST_INSTALLER_PATH = Join-Path $directory 'tr300-dist-installer.ps1'
+    $env:TR300_DOWNLOAD_URL = ([uri]($directory + [IO.Path]::DirectorySeparatorChar)).AbsoluteUri.TrimEnd('/')
+    try {
+        $installer = Join-Path $directory 'tr300-installer.ps1'
+        if ($LegacyHost) {
+            # Windows on ARM ships the emulated x86 Windows PowerShell 5 host.
+            $hostPath = Join-Path $env:SystemRoot 'SysWOW64/WindowsPowerShell/v1.0/powershell.exe'
+            $hostKind = & $hostPath -NoLogo -NoProfile -NonInteractive -Command '"$($PSVersionTable.PSVersion.Major):$([IntPtr]::Size)"'
+            if ($LASTEXITCODE -ne 0 -or $hostKind -ne '5:4') { throw 'Missing emulated 32-bit Windows PowerShell 5 host' }
+            & $hostPath -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $installer
+        } else {
+            & $installer
+        }
+        if (-not $? -or $LASTEXITCODE -ne 0) { throw 'Frozen managed installer failed' }
+    } finally {
+        Remove-Item Env:TR300_DIST_INSTALLER_PATH,Env:TR300_DOWNLOAD_URL -ErrorAction SilentlyContinue
+    }
+}
+
+function Assert-ManagedReceipt([string]$Version, [string]$Bin) {
+    $config = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { $env:LOCALAPPDATA }
+    $receipt = Get-Content -LiteralPath (Join-Path $config 'tr300/tr300-receipt.json') -Raw | ConvertFrom-Json
+    if ($receipt.version -ne $Version -or $receipt.provider.source -ne 'cargo-dist' -or
+        $receipt.source.app_name -ne 'tr300' -or $receipt.source.owner -ne 'QubeTX' -or
+        $receipt.binaries -notcontains 'tr300.exe' -or $receipt.binaries -notcontains 'report.exe' -or
+        (Join-Path ([IO.Path]::GetFullPath($receipt.install_prefix)) 'bin') -ne $Bin -or @(Get-Owners).Count) { throw 'Wrong managed receipt or competing native owner' }
+}
+
 if (-not $BuildFromSource) {
-    Install-Package (Get-Packages $AssetDirectory 'Corporate' 'exe')
-    $env:TR300_DIST_INSTALLER_PATH = Join-Path $AssetDirectory 'tr300-dist-installer.ps1'
-    $env:TR300_DOWNLOAD_URL = ([uri]($AssetDirectory + [IO.Path]::DirectorySeparatorChar)).AbsoluteUri.TrimEnd('/')
-    & (Join-Path $AssetDirectory 'tr300-installer.ps1')
-    $managedBin = Join-Path $HOME '.cargo/bin'
+    $cargoPrefix = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+    $managedBin = Join-Path $cargoPrefix 'bin'
+    $managed = Join-Path $managedBin 'tr300.exe'
+    Invoke-FrozenManaged $PreviousDirectory
+    $baselineMachine = if ([version]$PreviousVersion -lt [version]'5.4.0') { 0x8664 } else { 0xaa64 }
+    Assert-Commands $managedBin $PreviousVersion $baselineMachine
+    Assert-ManagedReceipt $PreviousVersion $managedBin
+    if ($baselineMachine -eq 0x8664) {
+        foreach ($name in 'tr300.exe','report.exe') {
+            if ((Get-FileHash (Join-Path $managedBin $name)).Hash -ne (Get-FileHash (Join-Path $commands[0].DirectoryName $name)).Hash) { throw 'Legacy managed binary differs from published x64 ZIP' }
+        }
+    }
+    if ($Mode -eq 'public') {
+        Assert-Update $managed 'powershell-installer' $true
+    } else {
+        Invoke-FrozenManaged $AssetDirectory -LegacyHost
+    }
     Assert-Commands $managedBin $version
-    if (@(Get-Owners).Count) { throw 'Managed takeover retained a native owner' }
-    Assert-Update (Join-Path $managedBin 'tr300.exe') 'powershell-installer' $false
+    Assert-ManagedReceipt $version $managedBin
+
+    if ($Mode -eq 'public') {
+        # The cargo-dist receipt identifies the installed version and command
+        # pair independent of CPU. Recreate a same-version emulated managed
+        # installation using the frozen public x64 pair and genuine receipt.
+        $x64 = Join-Path $scratch 'candidate-x64'
+        Expand-Archive -LiteralPath (Join-Path $AssetDirectory 'tr300-x86_64-pc-windows-msvc.zip') -DestinationPath $x64
+        $images = @(Get-ChildItem $x64 -Recurse -File -Filter tr300.exe)
+        if ($images.Count -ne 1) { throw 'Missing or ambiguous x64 candidate' }
+        Assert-Commands $images[0].DirectoryName $version 0x8664
+        foreach ($entryPoint in 'tr300.exe','report.exe') {
+            foreach ($name in 'tr300.exe','report.exe') {
+                Copy-Item -LiteralPath (Join-Path $images[0].DirectoryName $name) -Destination (Join-Path $managedBin $name) -Force
+            }
+            Assert-Commands $managedBin $version 0x8664
+            Assert-Update (Join-Path $managedBin $entryPoint) 'powershell-installer' $true
+            Assert-Commands $managedBin $version
+            Assert-ManagedReceipt $version $managedBin
+            Assert-Update (Join-Path $managedBin $entryPoint) 'powershell-installer' $false
+        }
+    }
+    Install-Package (Get-Packages $AssetDirectory 'Corporate' 'exe')
+    $null = Assert-Owner 'Corporate' 'exe' $version
+    if (Test-Path $managed) { throw 'Managed command still shadows native setup' }
+    Invoke-FrozenManaged $AssetDirectory -LegacyHost
+    Assert-Commands $managedBin $version
+    Assert-ManagedReceipt $version $managedBin
+    Assert-Update $managed 'powershell-installer' $false
     Install-Package (Get-Packages $AssetDirectory 'Corporate' 'msi')
     $owner = Assert-Owner 'Corporate' 'msi' $version
-    if (Test-Path (Join-Path $managedBin 'tr300.exe')) { throw 'Managed command still shadows native setup' }
+    if (Test-Path $managed) { throw 'Managed command still shadows native setup' }
     Invoke-Setup $msiexec @('/x',$owner.PSChildName,'/qn','/norestart')
 }

@@ -11,6 +11,8 @@ $binary = (Resolve-Path -LiteralPath $BinaryDirectory).Path
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 $target = 'aarch64-pc-windows-msvc'
 $scratch = [IO.Directory]::CreateTempSubdirectory('tr300-arm64-build-').FullName
+$savedRustFlags = $env:RUSTFLAGS
+$savedEncodedFlags = $env:CARGO_ENCODED_RUSTFLAGS
 
 function Assert-Arm64Pe([string]$Path) {
     $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Path))
@@ -37,6 +39,15 @@ try {
     $wix = Join-Path $scratch 'wix'
     Expand-Archive -LiteralPath $zip -DestinationPath $wix
     # Build the same private-stage/verified-handle implementation as the updater.
+    # Match cargo-dist's static CRT so setup itself runs on a clean ARM64 PC.
+    $staticFlag = '-Ctarget-feature=+crt-static'
+    if ($null -eq $savedEncodedFlags) {
+        if (([string]$savedRustFlags -split '\s+') -notcontains $staticFlag) {
+            $env:RUSTFLAGS = ("$savedRustFlags $staticFlag").Trim()
+        }
+    } elseif (($savedEncodedFlags -split [char]31) -notcontains $staticFlag) {
+        $env:CARGO_ENCODED_RUSTFLAGS = (($savedEncodedFlags, $staticFlag | Where-Object { $_ }) -join [char]31)
+    }
     $buildMessages = & cargo build --locked --release --lib --features windows-setup --target $target --message-format=json-render-diagnostics
     if ($LASTEXITCODE -ne 0) { throw 'ARM64 setup library build failed' }
     $nativeLibs = @($buildMessages | ForEach-Object { $_ | ConvertFrom-Json } |
@@ -63,7 +74,7 @@ try {
                 $env:TR300_SETUP_SIZE = (Get-Item -LiteralPath $msi).Length.ToString([Globalization.CultureInfo]::InvariantCulture)
                 $env:TR300_SETUP_SHA256 = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash.ToLowerInvariant()
                 $exe = Join-Path $ready "$base-setup.exe"
-                $rustArgs = @('--edition=2021','--target',$target,'-C','opt-level=s','-C','strip=symbols','-L',"dependency=$libdir/deps",'-L',"dependency=$targetRoot/release/deps",'--extern',"tr300=$libdir/libtr300.rlib")
+                $rustArgs = @('--edition=2021','--target',$target,'-C','opt-level=s','-C','strip=symbols','-Ctarget-feature=+crt-static','-L',"dependency=$libdir/deps",'-L',"dependency=$targetRoot/release/deps",'--extern',"tr300=$libdir/libtr300.rlib")
                 foreach ($path in $nativeLibs) { $rustArgs += @('-L',$path) }
                 if ($env:CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER) {
                     $rustArgs += @('-C',"linker=$env:CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER")
@@ -80,6 +91,8 @@ try {
     }
 } finally {
     Pop-Location
+    [Environment]::SetEnvironmentVariable('RUSTFLAGS', $savedRustFlags)
+    [Environment]::SetEnvironmentVariable('CARGO_ENCODED_RUSTFLAGS', $savedEncodedFlags)
     Remove-Item Env:TR300_SETUP_MSI,Env:TR300_SETUP_SIZE,Env:TR300_SETUP_SHA256 -ErrorAction SilentlyContinue
     if ((Split-Path $scratch -Parent) -eq [IO.Path]::GetTempPath().TrimEnd('\','/') -and (Split-Path $scratch -Leaf) -like 'tr300-arm64-build-*') {
         Remove-Item -LiteralPath $scratch -Force -Recurse

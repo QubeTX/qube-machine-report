@@ -125,6 +125,19 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
       - run: cargo test --locked --workspace --all-targets
       - run: cargo build --locked --release --workspace
+        if: matrix.os != 'windows-11-arm'
+      - name: Build the same static-CRT ARM64 command pair shipped by cargo-dist
+        if: matrix.os == 'windows-11-arm'
+        shell: pwsh
+        env:
+          RUSTFLAGS: '-D warnings -Ctarget-feature=+crt-static'
+        run: |
+          cargo build --locked --release --workspace --target aarch64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Native release build failed' }
+          $null = [IO.Directory]::CreateDirectory('target/release')
+          foreach ($name in 'tr300.exe','report.exe') {
+            Copy-Item -LiteralPath "target/aarch64-pc-windows-msvc/release/$name" -Destination "target/release/$name"
+          }
       - name: Exercise native Windows ARM64 installer lifecycle
         if: matrix.os == 'windows-11-arm'
         shell: pwsh

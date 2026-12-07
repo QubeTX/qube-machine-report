@@ -96,6 +96,8 @@ lto = "thin"
 [workspace.metadata.dist]
 # The preferred dist version to use in CI (Cargo.toml SemVer syntax)
 cargo-dist-version = "0.31.0"
+# Published Windows commands and ARM64 setup run without a separate VC++ runtime.
+msvc-crt-static = true
 # CI backends to support
 ci = "github"
 # release.yml intentionally keeps legacy installer aliases plus the fail-closed

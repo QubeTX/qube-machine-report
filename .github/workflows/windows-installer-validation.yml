@@ -1724,11 +1724,11 @@ jobs:
         run: |
           $baseline = gh release view $env:PREVIOUS_TAG --repo $env:GITHUB_REPOSITORY --json assets,tagName,isDraft,isPrerelease | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $baseline.tagName -ne $env:PREVIOUS_TAG -or $baseline.isDraft -or $baseline.isPrerelease) { throw 'Invalid public baseline' }
-          $names = @('tr300-x86_64-pc-windows-msvc.zip','tr300-x86_64-pc-windows-msvc.msi','tr300-x86_64-pc-windows-msvc-corporate.msi')
+          $names = @('tr300-installer.ps1','tr300-dist-installer.ps1','tr300-x86_64-pc-windows-msvc.zip','tr300-x86_64-pc-windows-msvc.msi','tr300-x86_64-pc-windows-msvc-corporate.msi')
           # The first ARM64 release only has an x64 public predecessor. Every
           # newer baseline must provide the complete native installer family.
           if ([version]$env:PREVIOUS_TAG.Substring(1) -ge [version]'5.4.0') {
-            $names += @('tr300-aarch64-pc-windows-msvc.msi','tr300-aarch64-pc-windows-msvc-corporate.msi','tr300-aarch64-pc-windows-msvc-setup.exe','tr300-aarch64-pc-windows-msvc-corporate-setup.exe')
+            $names += @('tr300-aarch64-pc-windows-msvc.zip','tr300-aarch64-pc-windows-msvc.msi','tr300-aarch64-pc-windows-msvc-corporate.msi','tr300-aarch64-pc-windows-msvc-setup.exe','tr300-aarch64-pc-windows-msvc-corporate-setup.exe')
           }
           $null = New-Item -ItemType Directory prior
           foreach ($name in $names) {
