@@ -200,7 +200,18 @@ foreach ($edition in 'Global','Corporate') {
         }
         if ($p.ExitCode -notin 0,3010) { throw "Unexpected x64 installer exit $($p.ExitCode)" }
         Assert-Commands $bin $PreviousVersion 0x8664
-        Install-Package (Get-Packages $AssetDirectory $edition 'msi')
+        if ($Mode -eq 'public') {
+            $channel = "msi-$($edition.ToLowerInvariant())"
+            Assert-Update (Join-Path $bin 'tr300.exe') $channel $true
+            if ([version]$PreviousVersion -lt [version]'5.4.0') {
+                # Old clients select the x64 asset. The upgraded 5.4 client
+                # then chooses ARM64, even though both packages are 5.4.
+                Assert-Commands $bin $version 0x8664
+                Assert-Update (Join-Path $bin 'tr300.exe') $channel $true
+            }
+        } else {
+            Install-Package (Get-Packages $AssetDirectory $edition 'msi')
+        }
         $owner = Assert-Owner $edition 'msi' $version
         Assert-Commands $bin $version
         Invoke-Setup $msiexec @('/x',$owner.PSChildName,'/qn','/norestart')

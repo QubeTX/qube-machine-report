@@ -25,6 +25,45 @@ function Assert-ArmImage([byte[]]$Image, [string]$Name, [switch]$Gui) {
         throw "Expected native ARM64 PE32+ in $Name"
     }
     if ($Gui -and [BitConverter]::ToUInt16($Image,$pe+92) -ne 2) { throw "Expected a GUI setup executable in $Name" }
+    $reader = [Reflection.PortableExecutable.PEReader]::new([IO.MemoryStream]::new($Image,$false))
+    try {
+        $headers = $reader.PEHeaders
+        foreach ($delay in $false,$true) {
+            if ($delay) {
+                $directory = $headers.PEHeader.DelayImportTableDirectory
+                $stride = 32
+                $nameField = 4
+            } else {
+                $directory = $headers.PEHeader.ImportTableDirectory
+                $stride = 20
+                $nameField = 12
+            }
+            if ($directory.RelativeVirtualAddress -eq 0 -and $directory.Size -eq 0) { continue }
+            $start = 0
+            if ($directory.Size -lt $stride -or -not $headers.TryGetDirectoryOffset($directory,[ref]$start) -or
+                $start -gt $Image.Length-$directory.Size) { throw "Invalid import directory in $Name" }
+            $terminated = $false
+            for ($row=$start; $row -le $start+$directory.Size-$stride; $row+=$stride) {
+                $rva = [BitConverter]::ToInt32($Image,$row+$nameField)
+                if ($rva -eq 0) {
+                    if ([Array]::FindIndex($Image,$row,$stride,[Predicate[byte]]{param($b) $b -ne 0}) -ne -1) {
+                        throw "Invalid import descriptor in $Name"
+                    }
+                    $terminated = $true
+                    break
+                }
+                if ($delay -and [BitConverter]::ToUInt32($Image,$row) -ne 1) { throw "Expected RVA-based ARM64 delay imports in $Name" }
+                $entry = [Reflection.PortableExecutable.DirectoryEntry]::new($rva,1)
+                $offset = 0
+                if (-not $headers.TryGetDirectoryOffset($entry,[ref]$offset)) { throw "Invalid import name RVA in $Name" }
+                $end = [Array]::IndexOf($Image,[byte]0,$offset,[Math]::Min(512,$Image.Length-$offset))
+                if ($end -le $offset) { throw "Unterminated or empty DLL name in $Name" }
+                $dll = [Text.Encoding]::ASCII.GetString($Image,$offset,$end-$offset)
+                if ($dll -match '^(vcruntime|msvcp|concrt).*\.dll$') { throw "$Name requires an external Visual C++ runtime: $dll" }
+            }
+            if (-not $terminated) { throw "Unterminated import directory in $Name" }
+        }
+    } finally { $reader.Dispose() }
 }
 
 function Get-Sha256([byte[]]$Data) {
