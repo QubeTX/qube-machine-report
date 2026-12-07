@@ -139,7 +139,7 @@ have admin rights but still need to install software.
 | MSI | [tr300-x86_64-pc-windows-msvc-corporate.msi](https://github.com/QubeTX/qube-machine-report/releases/latest/download/tr300-x86_64-pc-windows-msvc-corporate.msi) | IT can push this via Intune assignment; works under AppLocker / managed-installer policy when allowlisted. |
 | EXE | [tr300-x86_64-pc-windows-msvc-corporate-setup.exe](https://github.com/QubeTX/qube-machine-report/releases/latest/download/tr300-x86_64-pc-windows-msvc-corporate-setup.exe) | Familiar `setup.exe` for end users on restricted machines. |
 
-On Windows ARM64, choose the matching native package. Corporate installs for one account. Global installs for all users.
+On Windows ARM64, choose the matching native package. Corporate installs for one account. Global installs for all users. Older x64 installations can be upgraded using the ARM64 installer for the same edition and format. For a portable copy, extract the ARM64 ZIP and keep both commands together.
 
 | Windows ARM64 | MSI | Setup EXE |
 | --- | --- | --- |

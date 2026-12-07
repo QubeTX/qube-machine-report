@@ -11,6 +11,8 @@ as passed.
 
 On the hybrid Windows x64 workstation, the detailed command sampled the Intel Arc and GeForce RTX 4070 Laptop individually. A measured Intel idle counter remained zero while its missing temperature stayed null. The NVIDIA driver supplied temperature, activity, VRAM, clock and power readings. Across 12 alternating runs each, median interactive startup took 314.2 ms on 5.3.0 and 317.7 ms on the candidate. Fast JSON medians were 224.4 and 227.6 ms. Four full JSON runs per version gave medians of 2468.7 and 2178.6 ms. These are single-machine timings.
 
+Independent read-only inspection of all four cross-built ARM64 packages verified their architecture, embedded command hashes, edition and installation scope. The two setup EXEs carried the matching MSI variants. Installed product and command versions on the development workstation remained 5.3.0.
+
 The Windows x64 development machine cross-compiled the Linux ARM64 and Apple Silicon collectors and linked both Windows ARM64 release commands. Windows ARM64 installer and updater execution belongs to the native hosted runner. Physical Snapdragon GPU readings remain unverified.
 
 ### v5.3.0 — Left and Right in settings (2026-12-01)

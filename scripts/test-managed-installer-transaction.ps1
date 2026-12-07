@@ -541,7 +541,7 @@ fn main() {
             if ($rule.IdentityReference.Value -notin $permitted) { throw 'private staging grants access to an unexpected identity' }
         }
     } finally {
-        $nativeBase = if ($elevated) { [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles) } else { [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData) }
+        $nativeBase = if ($elevated) { Get-Tr300NativeProgramFiles } else { [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData) }
         if (-not ([IO.Path]::GetFullPath($privateStage).StartsWith(([IO.Path]::GetFullPath($nativeBase).TrimEnd('\') + '\tr300-managed-install-'), [StringComparison]::OrdinalIgnoreCase))) { throw 'private staging cleanup escaped its native base' }
         Remove-Item -LiteralPath $privateStage -Recurse -Force
     }

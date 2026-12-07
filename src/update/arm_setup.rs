@@ -1,6 +1,7 @@
 use super::{trusted_windows_msiexec_path, StagedInstaller};
 use std::fs::OpenOptions;
 use std::io::{self, Write};
+use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -21,10 +22,16 @@ pub fn run_native_setup(msi: &[u8], digest: &str) -> i32 {
             "/uninstall" if operation == "/i" => operation = "/x",
             arg if arg.starts_with("/dir=") && directory.is_none() => {
                 let value = &text[5..];
-                if !Path::new(value).is_absolute() {
+                if !Path::new(value).is_absolute()
+                    || value.contains('"')
+                    || value.chars().any(char::is_control)
+                {
                     return 1639;
                 }
-                directory = Some(format!("APPLICATIONFOLDER={value}"));
+                // Windows Installer parses PROPERTY="value with spaces"; the
+                // ordinary CRT's quoting of "PROPERTY=value with spaces" is
+                // rejected as an invalid command line (1639).
+                directory = Some(format!("APPLICATIONFOLDER=\"{value}\""));
             }
             _ => return 1639,
         }
@@ -57,7 +64,7 @@ pub fn run_native_setup(msi: &[u8], digest: &str) -> i32 {
             cmd.arg(ui);
         }
         if let Some(directory) = directory {
-            cmd.arg(directory);
+            cmd.raw_arg(directory);
         }
         let code = cmd.status()?.code().unwrap_or(1603);
         staged.close()?;

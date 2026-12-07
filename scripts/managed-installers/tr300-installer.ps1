@@ -111,6 +111,25 @@ namespace Tr300.ManagedInstaller {
     return $native
 }
 
+function Get-Tr300RegistryValues([Microsoft.Win32.RegistryHive]$Hive, [Microsoft.Win32.RegistryView]$View, [string]$Path, [string[]]$Names) {
+    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($Hive, $View)
+    try {
+        $key = $base.OpenSubKey($Path)
+        if (-not $key) { return $null }
+        try {
+            $properties = @{}
+            foreach ($name in $Names) { $properties[$name] = $key.GetValue($name, $null) }
+            return [pscustomobject]$properties
+        } finally { $key.Dispose() }
+    } finally { $base.Dispose() }
+}
+
+function Get-Tr300NativeProgramFiles {
+    $dir = (Get-Tr300RegistryValues LocalMachine Registry64 'SOFTWARE\Microsoft\Windows\CurrentVersion' @('ProgramFilesDir')).ProgramFilesDir
+    if (-not $dir -or -not [IO.Path]::IsPathRooted($dir)) { throw 'Windows did not provide its native Program Files path' }
+    return $dir
+}
+
 function Assert-Tr300NativeBinary([string]$Path) {
     $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Path))
     try {
@@ -195,7 +214,7 @@ function Invoke-Tr300DistInstaller([string]$Script, [string]$TempRoot, [bool]$Sk
     }
     $system = [Environment]::SystemDirectory
     $windows = [IO.Directory]::GetParent($system).FullName
-    $programs = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)
+    $programs = Get-Tr300NativeProgramFiles
     $info = New-Object Diagnostics.ProcessStartInfo
     $info.FileName = $launcher
     $info.UseShellExecute = $false
@@ -224,7 +243,7 @@ function New-Tr300PrivateStaging {
     $principal = New-Object Security.Principal.WindowsPrincipal($identity)
     $elevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     $base = if ($elevated) {
-        [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)
+        Get-Tr300NativeProgramFiles
     } else {
         [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
     }
@@ -323,8 +342,8 @@ namespace Tr300.ManagedInstaller {
     $families = @(
         [pscustomobject]@{
             UpgradeCode = '{5CD540A8-AD16-4B0F-8CE4-51FF641DE181}'; Channel = 'msi-global'; Elevated = $true
-            Binary = (Join-Path $env:ProgramFiles 'tr300\bin\tr300.exe')
-            Report = (Join-Path $env:ProgramFiles 'tr300\bin\report.exe')
+            Binary = (Join-Path (Get-Tr300NativeProgramFiles) 'tr300\bin\tr300.exe')
+            Report = (Join-Path (Get-Tr300NativeProgramFiles) 'tr300\bin\report.exe')
             ReportComponent = '{8281A044-4A65-476C-890B-EF7A012E5F25}'
         },
         [pscustomobject]@{
@@ -364,9 +383,9 @@ namespace Tr300.ManagedInstaller {
                 $report = $registeredReport
                 $binary = Join-Path ([IO.Path]::GetDirectoryName($report)) 'tr300.exe'
             }
-            $hive = if ($family.Elevated) { 'HKEY_LOCAL_MACHINE' } else { 'HKEY_CURRENT_USER' }
-            $arp = "Registry::$hive\Software\Microsoft\Windows\CurrentVersion\Uninstall\$productCode"
-            $comments = (Get-ItemProperty -LiteralPath $arp -Name Comments -ErrorAction SilentlyContinue).Comments
+            $hive = if ($family.Elevated) { 'LocalMachine' } else { 'CurrentUser' }
+            $arp = "Software\Microsoft\Windows\CurrentVersion\Uninstall\$productCode"
+            $comments = (Get-Tr300RegistryValues $hive Registry64 $arp @('Comments')).Comments
             $delivery = $family.Channel
             if ($comments -ceq 'TR-300 native ARM64 setup') { $delivery = $delivery.Replace('msi-', 'exe-') }
             $products += [pscustomobject]@{
@@ -393,17 +412,17 @@ function ConvertFrom-Tr300UninstallString([string]$Value) {
 function Get-Tr300InnoProducts {
     $families = @(
         [pscustomobject]@{
-            Key = 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{AB14223F-2693-4EC2-824F-BF53CC32D061}_is1'
-            Channel = 'exe-global'; Elevated = $true; Root = (Join-Path $env:ProgramFiles 'tr300')
+            Hive = 'LocalMachine'; View = 'Registry64'; Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{AB14223F-2693-4EC2-824F-BF53CC32D061}_is1'
+            Channel = 'exe-global'; Elevated = $true; Root = (Join-Path (Get-Tr300NativeProgramFiles) 'tr300')
             DisplayName = 'tr300'; Publisher = 'Emmett S'
         },
         [pscustomobject]@{
-            Key = 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\{AB14223F-2693-4EC2-824F-BF53CC32D061}_is1'
-            Channel = 'exe-global'; Elevated = $true; Root = (Join-Path $env:ProgramFiles 'tr300')
+            Hive = 'LocalMachine'; View = 'Registry32'; Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{AB14223F-2693-4EC2-824F-BF53CC32D061}_is1'
+            Channel = 'exe-global'; Elevated = $true; Root = (Join-Path (Get-Tr300NativeProgramFiles) 'tr300')
             DisplayName = 'tr300'; Publisher = 'Emmett S'
         },
         [pscustomobject]@{
-            Key = 'Registry::HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{76A253EB-3A17-4730-9C54-5BE755A9BC4C}_is1'
+            Hive = 'CurrentUser'; View = 'Registry64'; Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{76A253EB-3A17-4730-9C54-5BE755A9BC4C}_is1'
             Channel = 'exe-corporate'; Elevated = $false; Root = (Join-Path $env:LOCALAPPDATA 'Programs\tr300')
             DisplayName = 'tr300 (Corporate Edition)'; Publisher = 'Emmett S'
         }
@@ -411,8 +430,8 @@ function Get-Tr300InnoProducts {
     $products = @()
     $seen = @{}
     foreach ($family in $families) {
-        if (-not (Test-Path -LiteralPath $family.Key)) { continue }
-        $entry = Get-ItemProperty -LiteralPath $family.Key
+        $entry = Get-Tr300RegistryValues $family.Hive $family.View $family.Key @('DisplayName','Publisher','UninstallString','InstallLocation','DisplayVersion')
+        if (-not $entry) { continue }
         $uninstaller = ConvertFrom-Tr300UninstallString ([string]$entry.UninstallString)
         if (-not $uninstaller) {
             throw "recognized $($family.Channel) registration has no uninstaller"

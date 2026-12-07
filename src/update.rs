@@ -2978,8 +2978,10 @@ pub(crate) fn detect_install_origin() -> InstallOrigin {
     let exe = exe.to_string_lossy();
     // A previous user's delivery marker can outlive a machine-wide upgrade.
     // The registered package is authoritative for the verified destination.
-    if let Some(origin) = detect_registered_installer(&exe) {
-        return origin;
+    match detect_registered_installer(&exe) {
+        Ok(Some(origin)) => return origin,
+        Err(()) => return InstallOrigin::Unknown,
+        Ok(None) => {}
     }
     if let Some(origin) = read_install_source_marker(&exe) {
         // One HKCU marker can outlive an old/coexisting install. Trust it only
@@ -3003,7 +3005,7 @@ pub(crate) fn detect_install_origin() -> InstallOrigin {
 /// executable that is running. Coexisting or malformed registrations remain
 /// Unknown; guessing here would violate the no-cross-channel update contract.
 #[cfg(windows)]
-fn detect_registered_installer(exe_path: &str) -> Option<InstallOrigin> {
+fn detect_registered_installer(exe_path: &str) -> Result<Option<InstallOrigin>, ()> {
     use winreg::enums::{
         HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY,
     };
@@ -3014,7 +3016,7 @@ fn detect_registered_installer(exe_path: &str) -> Option<InstallOrigin> {
     let corporate = is_corporate_install_path(exe_path)
         || crate::migrate::corporate_msi_owns_report(&running.with_file_name("report.exe"));
     if !global && !corporate {
-        return None;
+        return Ok(None);
     }
 
     let roots = [
@@ -3086,7 +3088,11 @@ fn detect_registered_installer(exe_path: &str) -> Option<InstallOrigin> {
             }
         }
     }
-    (candidates.len() == 1).then(|| candidates[0])
+    match candidates.as_slice() {
+        [] => Ok(None),
+        [owner] => Ok(Some(*owner)),
+        _ => Err(()),
+    }
 }
 
 #[cfg(windows)]
@@ -3149,16 +3155,23 @@ fn classify_install_path(exe_path: &str) -> InstallOrigin {
 
 #[cfg(windows)]
 fn is_global_install_path(exe_path: &str) -> bool {
-    exe_path
-        .to_ascii_lowercase()
-        .contains("\\program files\\tr300\\")
+    crate::trusted_process::windows_program_files_x64().is_ok_and(|dir| {
+        crate::migrate::same_path(
+            std::path::Path::new(exe_path),
+            &dir.join(r"tr300\bin\tr300.exe"),
+        )
+    })
 }
 
 #[cfg(windows)]
 fn is_corporate_install_path(exe_path: &str) -> bool {
-    exe_path
-        .to_ascii_lowercase()
-        .contains("\\appdata\\local\\programs\\tr300\\")
+    crate::trusted_process::windows_known_folder(&winapi::um::knownfolders::FOLDERID_LocalAppData)
+        .is_ok_and(|dir| {
+            crate::migrate::same_path(
+                std::path::Path::new(exe_path),
+                &dir.join(r"Programs\tr300\bin\tr300.exe"),
+            )
+        })
 }
 
 #[cfg(test)]

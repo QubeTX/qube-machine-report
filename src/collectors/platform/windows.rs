@@ -1342,15 +1342,18 @@ fn get_architecture() -> Option<String> {
     };
     // If the running process arch differs from the host, annotate (e.g. an
     // x64-built TR-300 running on Win11 ARM64 reports "aarch64 (x86_64 emulation)").
-    if process_machine != IMAGE_FILE_MACHINE_UNKNOWN && process_machine != native_machine {
-        let proc_name = match process_machine {
-            IMAGE_FILE_MACHINE_AMD64 => "x86_64",
-            IMAGE_FILE_MACHINE_I386 => "x86",
-            IMAGE_FILE_MACHINE_ARM => "arm",
-            IMAGE_FILE_MACHINE_ARM64 => "aarch64",
-            _ => "unknown",
-        };
-        return Some(format!("{} ({} emulation)", host, proc_name));
+    let process = match process_machine {
+        IMAGE_FILE_MACHINE_AMD64 => "x86_64",
+        IMAGE_FILE_MACHINE_I386 => "x86",
+        IMAGE_FILE_MACHINE_ARM => "arm",
+        IMAGE_FILE_MACHINE_ARM64 => "aarch64",
+        // x64 emulation on ARM64 is not always reported as a WoW guest.
+        // TR-300 is compiled for a single ISA, so its target is conclusive.
+        IMAGE_FILE_MACHINE_UNKNOWN => std::env::consts::ARCH,
+        _ => "unknown",
+    };
+    if process != host {
+        return Some(format!("{host} ({process} emulation)"));
     }
     Some(host.to_string())
 }
