@@ -24,8 +24,21 @@ if ($LASTEXITCODE -ne 0) { throw 'Cannot read locked package metadata' }
 $version = $metadata.packages[0].version
 
 function Invoke-Setup([string]$Program, [string[]]$Arguments) {
+    $log = Join-Path $scratch ("installer-{0}.log" -f [guid]::NewGuid())
+    if ($Program -eq $msiexec) { $Arguments += @('/l*v', ('"{0}"' -f $log)) }
+    Write-Host "Running $Program $Arguments"
+    $start = Get-Date
     $p = Start-Process -FilePath $Program -WorkingDirectory $system -WindowStyle Hidden -Wait -PassThru -ArgumentList $Arguments
-    if ($p.ExitCode -notin 0,3010) { throw "$Program exited with $($p.ExitCode): $Arguments" }
+    if ($p.ExitCode -notin 0,3010) {
+        if (Test-Path -LiteralPath $log) {
+            Select-String -LiteralPath $log -Pattern 'Return value 3|Error [0-9]{4}|TR-300' -Context 6,2 |
+                Select-Object -Last 40 | ForEach-Object { Write-Host ($_.ToString()) }
+            Get-Content -LiteralPath $log -Tail 20 | Write-Host
+        }
+        Get-WinEvent -FilterHashtable @{ LogName='Application'; ProviderName='MsiInstaller'; StartTime=$start } -ErrorAction SilentlyContinue |
+            Select-Object -First 8 -ExpandProperty Message | Write-Host
+        throw "$Program exited with $($p.ExitCode): $Arguments"
+    }
 }
 
 function Assert-Machine([string]$Path, [int]$ExpectedMachine) {
@@ -149,6 +162,7 @@ if ($PreviousDirectory -and (Test-Path (Join-Path $PreviousDirectory "$base.msi"
 foreach ($edition in 'Global','Corporate') {
     $root = if ($edition -eq 'Global') { Join-Path $env:ProgramFiles 'tr300' } else { Join-Path $env:LOCALAPPDATA 'Programs/tr300' }
     foreach ($format in 'msi','exe') {
+        Write-Host "Testing $edition $format $olderVersion -> $version ($Mode)"
         $candidate = Get-Packages $AssetDirectory $edition $format
         $custom = if ($edition -eq 'Corporate' -and $format -eq 'exe') { Join-Path $env:LOCALAPPDATA 'Programs/TR300 Custom ARM64' }
         $location = if ($custom) { $custom } else { $root }
@@ -280,6 +294,37 @@ function Assert-ManagedReceipt([string]$Version, [string]$Bin) {
         $receipt.source.app_name -ne 'tr300' -or $receipt.source.owner -ne 'QubeTX' -or
         $receipt.binaries -notcontains 'tr300.exe' -or $receipt.binaries -notcontains 'report.exe' -or
         (Join-Path ([IO.Path]::GetFullPath($receipt.install_prefix)) 'bin') -ne $Bin -or @(Get-Owners).Count) { throw 'Wrong managed receipt or competing native owner' }
+}
+
+if ($BuildFromSource) {
+    # Exercise the actual pinned cargo-dist PowerShell script and both native
+    # and emulated host selection before the tag exists. Only the ARM64 ZIP is
+    # available: an x64 selection cannot succeed by falling back to emulation.
+    if ((dist --version).Trim() -cne 'cargo-dist 0.31.0') { throw 'Wrong cargo-dist bootstrap version' }
+    dist build --artifacts=global --output-format=json "--tag=v$version" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Could not build the global installer template' }
+    $raw = Join-Path $AssetDirectory 'tr300-dist-installer.ps1'
+    Copy-Item -LiteralPath (Join-Path $metadata.target_directory 'distrib/tr300-installer.ps1') -Destination $raw
+    $zip = Join-Path $AssetDirectory "$base.zip"
+    $sourceBin = Join-Path $metadata.target_directory 'release'
+    Compress-Archive -LiteralPath (Join-Path $sourceBin 'tr300.exe'),(Join-Path $sourceBin 'report.exe') -DestinationPath $zip
+    $template = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'managed-installers/tr300-installer.ps1'))
+    $template = $template.Replace('@TR300_TAG@',"v$version").Replace('@TR300_VERSION@',$version)
+    $template = $template.Replace('@TR300_DIST_INSTALLER_SHA256@',(Get-FileHash $raw).Hash.ToLowerInvariant())
+    $template = $template.Replace('@TR300_WINDOWS_ARCHIVE_SHA256@',('0'*64)).Replace('@TR300_WINDOWS_ARM64_ARCHIVE_SHA256@',(Get-FileHash $zip).Hash.ToLowerInvariant())
+    if ($template.Contains('@TR300_')) { throw 'Unrendered managed installer input' }
+    [IO.File]::WriteAllText((Join-Path $AssetDirectory 'tr300-installer.ps1'),$template)
+    $cargoPrefix = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+    $managedBin = Join-Path $cargoPrefix 'bin'
+    foreach ($legacy in $false,$true) {
+        Invoke-FrozenManaged $AssetDirectory -LegacyHost:$legacy
+        Assert-Commands $managedBin $version
+        Assert-ManagedReceipt $version $managedBin
+    }
+    Install-Package (Get-Packages $AssetDirectory 'Corporate' 'msi')
+    $owner = Assert-Owner 'Corporate' 'msi' $version
+    if (Test-Path (Join-Path $managedBin 'tr300.exe')) { throw 'Managed command still shadows native setup' }
+    Invoke-Setup $msiexec @('/x',$owner.PSChildName,'/qn','/norestart')
 }
 
 if (-not $BuildFromSource) {

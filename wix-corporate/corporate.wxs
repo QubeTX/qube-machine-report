@@ -136,12 +136,15 @@
         <?endif ?>
         <Property Id='DiskPrompt' Value='tr300 (Corporate Edition) Installation'/>
         <?if $(sys.BUILDARCH) = arm64 ?>
-            <!-- The PATH component's key path is the installed bin directory.
-                 Resolve its parent before a major upgrade removes the old owner. -->
-            <Property Id='PREVIOUSCORPORATEBIN'>
-                <ComponentSearch Id='RegisteredCorporateBin' Type='directory' Guid='13D45AEB-3A5D-471C-B185-63DB3B897C66'/>
+            <!-- FindRelatedProducts identifies the same-edition ProductCode
+                 before AppSearch. Both the existing x64 MSI and the ARM64
+                 package record the selected application root at this key. -->
+            <Property Id='PREVIOUSCORPORATEROOT'>
+                <RegistrySearch Id='RegisteredCorporateRoot' Root='HKCU'
+                    Key='Software\Microsoft\Windows\CurrentVersion\Uninstall\[WIX_UPGRADE_DETECTED]'
+                    Name='InstallLocation' Type='directory' Win64='yes'/>
             </Property>
-            <SetProperty Id='APPLICATIONFOLDER' Value='[PREVIOUSCORPORATEBIN]\..\' After='AppSearch'><![CDATA[WIX_UPGRADE_DETECTED AND PREVIOUSCORPORATEBIN AND NOT APPLICATIONFOLDER]]></SetProperty>
+            <SetProperty Id='APPLICATIONFOLDER' Value='[PREVIOUSCORPORATEROOT]' After='AppSearch'><![CDATA[WIX_UPGRADE_DETECTED AND PREVIOUSCORPORATEROOT AND NOT APPLICATIONFOLDER]]></SetProperty>
         <?endif ?>
         <Property Id='CONFLICTING_INNO_UNINSTALL'>
             <RegistrySearch Id='FindConflictingCorporateInno'

@@ -138,6 +138,10 @@ jobs:
           foreach ($name in 'tr300.exe','report.exe') {
             Copy-Item -LiteralPath "target/aarch64-pc-windows-msvc/release/$name" -Destination "target/release/$name"
           }
+      - name: Check the pinned cargo-dist bootstrap on a native ARM64 host
+        if: matrix.os == 'windows-11-arm'
+        shell: pwsh
+        run: '& scripts/install-pinned-cargo-dist.ps1'
       - name: Exercise native Windows ARM64 installer lifecycle
         if: matrix.os == 'windows-11-arm'
         shell: pwsh
