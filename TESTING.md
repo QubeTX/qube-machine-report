@@ -7,9 +7,11 @@ as passed.
 
 ## Per-version verification log
 
-### v5.4.1 — Standalone Windows installer payloads (2026-12-07, candidate)
+### v5.4.1 — GPU reporting and native Windows ARM64 (2026-12-07)
 
-Each Windows installer must contain the same two commands as the portable ZIP for its architecture. Read-only extraction of the private 5.4.0 x64 Global MSI exposed the runtime dependency that prompted this correction. See the [5.4.0 verification record](docs/agents/handoff/2026-12-07-v5.4.0-gpu-and-windows-arm64.md).
+All eight Windows installers were built from their architecture's portable ZIP. The [private Windows matrix](https://github.com/QubeTX/qube-machine-report/actions/runs/47822690596) passed 17 jobs, including native ARM64 custom-folder upgrades and offline repair. Both Mac architectures passed signing, notarization and direct PKG lifecycle checks. All 44 public downloads matched their sizes and digests. Both commands from the public x64 ZIP reported per-adapter GPU activity on the hybrid Intel/NVIDIA workstation. The Intel Arc measured 0% in a detailed sample and had no temperature reading. The GeForce RTX 4070 Laptop measured 11% at 56.5 °C in the same sample. Physical Windows-on-ARM GPU sensor accuracy is unverified. See the [release and checksum record](docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md).
+
+The [public updater run](https://github.com/QubeTX/qube-machine-report/actions/runs/47840264716) passed native MSI and EXE updates on both architectures. The 5.3.0 managed PowerShell updater restored the old command after it lost the receipt match. The x64 recovery test used the official installer successfully. The ARM64 job stopped at that managed update. The 5.4.1 Mac and Linux public checks passed.
 
 ### v5.4.0 — GPU reporting and Windows ARM64 (2026-12-07, crate and private GitHub draft)
 
