@@ -5,9 +5,18 @@
 > `docs/architecture-decisions.md`.
 
 **Last updated:** 2026-12-07
-**Complete public GitHub distribution / crates.io / working manifest:** 5.4.1 / 5.4.1 / 5.4.2
+**Public GitHub distribution / crates.io / working manifest:** 5.4.2 / 5.4.2 / 5.4.2
 
-TR-300 **5.4.1** is the current public GitHub release and unyanked crate. Its 44 verified assets include native x64 and ARM64 Windows downloads. [5.4.1 publication record](docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md) The [5.2.0 release](docs/agents/handoff/2026-12-01-v5.2.0-interactive-settings.md) introduced the interactive terminal settings screen.
+TR-300 **5.4.2** is public on GitHub and crates.io. The tag and unyanked crate
+identify commit `1ec0d2b08779576f023d58e4799129e5238457b1`. GitHub release
+`473095317` has 44 assets, including native x64 and ARM64 Windows downloads.
+[5.4.2 publication record](docs/agents/handoff/2026-12-07-v5.4.2-managed-gpu-update.md)
+
+Version 5.4.1 was the first public GitHub distribution with GPU reporting and native Windows ARM64 installers.
+Its public ARM64 job stopped when the 5.3.0 managed updater restored the old
+installation and returned an installer URL. [5.4.1 publication record](docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md)
+
+Version 5.2.0 introduced the interactive terminal settings screen. [5.2.0 release record](docs/agents/handoff/2026-12-01-v5.2.0-interactive-settings.md)
 
 Historical security release: immutable `v4.4.4` at
 `9f5110a3e8665f5fa2eb2e1744778c8025dc241f`. Public release `441625880`

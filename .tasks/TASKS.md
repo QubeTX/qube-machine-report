@@ -10,11 +10,11 @@
 
 ## Active
 
-- [ ] **Ship TR-300 5.4.2 GPU reporting and native Windows ARM64** - implement, qualify, publish and verify both installer architectures and the download guide (owner codex) #gpu54
-
-- [ ] **Finish the TR-300 5.3.0 workstation upgrade** - public release and production guides verified, waiting for Windows administrator approval (owner codex) #cfgkeys
-
 ## Done
+
+- [x] **Ship TR-300 5.4.2 GPU reporting and native Windows ARM64** - verified both installer architectures, the public updater, production guides and this workstation (owner codex) (done 2026-12-07) #gpu54
+
+- [x] **Finish workstation verification after the TR-300 5.3.0 settings release** - upgraded the Global MSI from 5.4.1 to 5.4.2 and tested both installed commands (owner codex) (done 2026-12-07) #cfgkeys
 
 - [x] **Publish interactive settings in TR-300 5.2.0** - verified the production guides and installed PowerShell interface after the Global MSI upgrade (owner codex) (done 2026-12-01) #configui
 
