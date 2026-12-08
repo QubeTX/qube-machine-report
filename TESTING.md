@@ -7,9 +7,9 @@ as passed.
 
 ## Per-version verification log
 
-### v5.4.2 — Windows managed updater (candidate)
+### v5.4.2 — Windows managed updates and GPU reports (2026-12-07)
 
-Qualify the managed updater before and after staging both command files. For affected 5.3.0 and 5.4.1 clients, verify the old commands and receipt survive a refused update, then recover using the exact official PowerShell installer. Exercise updates from both command names on the Windows ARM64 runner.
+The registry and all 44 public downloads matched the tested release. Native Windows ARM64 verified recovery from older managed clients and conversion of emulated 5.4.2 to native binaries using each command name. All ten applicable public Windows jobs passed. Both native Mac package and DMG upgrade paths and the Linux managed installer passed. The physical Intel/NVIDIA workstation upgraded its existing Global MSI to 5.4.2. Both installed commands matched the portable archive and passed their detailed, standard and startup reports. [Release and workstation verification](docs/agents/handoff/2026-12-07-v5.4.2-managed-gpu-update.md)
 
 ### v5.4.1 — GPU reporting and native Windows ARM64 (2026-12-07)
 

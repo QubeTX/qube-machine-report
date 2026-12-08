@@ -1,8 +1,11 @@
 # CODEX_PROJECT.md
 
-## 5.4.1 candidate
+## 5.4.2 release
 
-The working release adds `gpu` to both commands and a seventh portable target, Windows ARM64. The Windows producer builds both editions in MSI and setup EXE formats for each architecture. The protected publication sequence requires 24 initial assets, 40 after Windows assembly, and 44 after native macOS acceptance.
+The managed Windows updater checks the installation receipt while the running
+commands are still in place. The first public GitHub downloads with `tr300 gpu`,
+`report gpu` and native Windows ARM64 were version 5.4.1. Both Windows architectures ship Global and
+Corporate MSI and setup EXE packages.
 
 ## TL;DR
 
@@ -59,7 +62,7 @@ Alienware Windows evidence is captured;
 AMD64 Linux laptop and Raspberry Pi 4 checks remain separate and open.
 
 Start the next session with
-[the v5.4.1 publication handoff](./docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md),
+[the v5.4.2 publication handoff](./docs/agents/handoff/2026-12-07-v5.4.2-managed-gpu-update.md),
 then `AGENTS.md`, `CLAUDE.md`, `MASTER_PLAN.md`, and `TESTING.md`.
 
 Published v4.4.4 fixes the managed PowerShell native-version check and adds
@@ -72,7 +75,7 @@ v4.4.2 draft `441328198`. None is reused or made public by this record.
 ## Current Status
 
 - Cargo package / canonical binary / library import: `tr300`; packaged full alias: `report`.
-- TR-300 **5.4.1** is the current public GitHub release and unyanked crate. Its 44 verified assets include native x64 and ARM64 Windows downloads. [5.4.1 publication record](docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md)
+- TR-300 **5.4.2** is the public GitHub release and unyanked crate at `1ec0d2b08779576f023d58e4799129e5238457b1`. GitHub release `473095317` has 44 assets. [5.4.2 publication record](docs/agents/handoff/2026-12-07-v5.4.2-managed-gpu-update.md)
 - Historical security release: **4.4.4**, immutable
   source/tag `9f5110a3e8665f5fa2eb2e1744778c8025dc241f`. Release `441625880`
   published at `2026-11-11T12:29:18Z` with exactly 34 audited nonempty assets.
@@ -380,9 +383,10 @@ qualification can authorize new crate/tag/native publication. Docs, skills,
 and infrastructure do not automatically bump the version; the numbered
 sequence below applies when new published package or artifact bytes are needed.
 
-1. Preserve `5.4.1` as the current complete GitHub distribution, keep
-   v5.3.0 as its preceding complete baseline, retain the private v5.4.0 draft,
-   and preserve failed
+1. Preserve the public v5.4.2 distribution, the preceding v5.4.1 and v5.3.0
+   releases, and the private v5.4.0 draft. The v5.4.1 public Windows ARM64
+   job stopped at the 5.3.0 managed upgrade. [5.4.1 publication record](docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md)
+   Preserve failed
    v4.4.1/v4.4.2/v4.4.3 tags plus their historical private drafts. Preserve
    `v4.3.0` through `v4.3.11` as immutable failed GitHub-distribution tags. The
    first five produced no draft; v4.3.5 through v4.3.8 produced exact private
