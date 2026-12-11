@@ -9,7 +9,9 @@ pub(super) fn collect(depth: Depth) -> Vec<Adapter> {
             crate::CollectMode::Fast => CommandTimeout::Fast,
             crate::CollectMode::Full => CommandTimeout::Normal,
         };
-        return adapters_with_activity(None, read_accelerators(timeout).as_ref(), timeout);
+        return adapters_with_activity(None, read_accelerators(timeout).as_ref(), || {
+            get_gpus_fast(timeout)
+        });
     }
     collect_with_profiler(display_snapshot).1
 }
@@ -23,8 +25,9 @@ pub(crate) fn collect_with_profiler(
         let query = scope.spawn(|| read_accelerators(CommandTimeout::Normal));
         let snapshot = profiler();
         let registry = query.join().unwrap_or_default();
-        let adapters =
-            adapters_with_activity(snapshot.as_ref(), registry.as_ref(), CommandTimeout::Normal);
+        let adapters = adapters_with_activity(snapshot.as_ref(), registry.as_ref(), || {
+            get_gpus_fast(CommandTimeout::Normal)
+        });
         (snapshot, adapters)
     })
 }
@@ -71,26 +74,28 @@ fn read_accelerators(timeout: CommandTimeout) -> Option<plist::Value> {
 fn adapters_with_activity(
     snapshot: Option<&Value>,
     registry: Option<&plist::Value>,
-    timeout: CommandTimeout,
+    fallback_names: impl FnOnce() -> Vec<String>,
 ) -> Vec<Adapter> {
-    let readings = registry
-        .and_then(plist::Value::as_array)
+    let entries = registry.and_then(plist::Value::as_array);
+    let readings: Vec<_> = entries
         .into_iter()
         .flatten()
         .filter_map(accelerator_reading)
-        .collect::<Vec<_>>();
+        .collect();
     let mut adapters = snapshot.map(parse).unwrap_or_default();
     if adapters.is_empty() {
-        adapters = readings
-            .iter()
-            .map(|(name, _)| Adapter::named(*name))
-            .collect();
-        if adapters.is_empty() {
-            // Older drivers may expose a model only through IOGPUDevice.
-            return get_gpus_fast(timeout)
-                .into_iter()
-                .map(Adapter::named)
-                .collect();
+        adapters.extend(readings.iter().map(|(name, _)| Adapter::named(*name)));
+        if readings.is_empty() || entries.is_some_and(|entries| entries.len() != readings.len()) {
+            // Some older drivers expose their model only via IOGPUDevice.
+            // Preserve those names even when a different accelerator has stats.
+            for name in fallback_names() {
+                if !adapters
+                    .iter()
+                    .any(|gpu| gpu.name.eq_ignore_ascii_case(&name))
+                {
+                    adapters.push(Adapter::named(name));
+                }
+            }
         }
     }
     apply_activity(&mut adapters, &readings);
@@ -241,6 +246,24 @@ mod tests {
             let entry = plist::Value::from_reader_xml(invalid.as_bytes()).unwrap();
             assert_eq!(accelerator_reading(&entry), Some(("M6", None)));
         }
+    }
+
+    #[test]
+    fn incomplete_accelerator_inventory_preserves_legacy_names() {
+        let xml = br#"<plist version="1.0"><array>
+            <dict><key>model</key><string>Discrete GPU</string>
+                <key>PerformanceStatistics</key><dict><key>Device Utilization %</key><real>41.5</real></dict>
+            </dict>
+            <dict><key>PerformanceStatistics</key><dict><key>Device Utilization %</key><integer>12</integer></dict></dict>
+        </array></plist>"#;
+        let registry = plist::Value::from_reader_xml(xml.as_slice()).unwrap();
+        let adapters = adapters_with_activity(None, Some(&registry), || {
+            vec!["Integrated GPU".into(), "Discrete GPU".into()]
+        });
+        assert_eq!(adapters.len(), 2);
+        assert_eq!(adapters[0].utilization_percent, Some(41.5));
+        assert_eq!(adapters[1].name, "Integrated GPU");
+        assert_eq!(adapters[1].utilization_percent, None);
     }
 
     #[test]

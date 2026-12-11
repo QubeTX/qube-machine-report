@@ -11,16 +11,18 @@ as passed.
 
 Tested the managed 5.4.2 pair and native candidate on a MacBook Pro (`Mac18,1`, macOS 27.2.1 build 26B7131). Both installed signatures passed strict verification. The candidate's `tr300` and `report` agreed with native tools on the 2 Super + 4 Performance + 6 Efficiency cores, 32 GiB RAM, APFS system volume, swap, display, FileVault state, network addresses, battery and 12-core unified-memory GPU. Comparisons used `sysctl`, `sw_vers`, `vm_stat`, `statvfs`, `scutil`, `pmset`, `fdesetup`, and System Profiler. Dynamic memory and disk comparisons allowed for intervening allocations.
 
-Rust 1.95 passed fmt, Clippy with warnings denied, 258 native tests and the dist build. Both commands passed Fast/Full/GPU JSON, text, ASCII, help, redirected startup, CLI conflict and all four explicit Markdown save forms in a temporary home. Ordinary reports left Downloads empty. The local PTY suite exercised Bash, Zsh, PowerShell 7, settings, small viewports and nested shells. The managed installer transaction fixtures passed.
+Rust 1.95 passed fmt, Clippy with warnings denied, 259 native tests and the dist build. Both commands passed Fast/Full/GPU JSON, text, ASCII, help, redirected startup, CLI conflict and all four explicit Markdown save forms in a temporary home. Ordinary reports left Downloads empty. The local PTY suite exercised Bash, Zsh, PowerShell 7, settings, small viewports and nested shells. The managed installer transaction fixtures passed.
+
+The public curl installer installed 5.4.1 in a sandboxed temporary home. Its `report update --json` selected the shell-installer channel and upgraded both commands and the receipt to 5.4.2. Complete uninstall removed that pair and receipt. SHA-256 checks verified the original workstation installation afterward. Both candidate command names displayed a GPU percentage in Fast, Full, interactive startup and saved Markdown.
 
 **Latency in milliseconds.** Both builds used Rust 1.95 and the dist profile on this Mac. Each batch measured 11 warmed, interleaved runs per build and mode with alternating build order. The PTY was 80×25. Each cell gives the two batch medians and the overall observed range.
 
 | Mode | 5.4.2 baseline | Candidate |
 | --- | --- | --- |
-| Fast table | 217 / 217 (200–222) | 129 / 130 (124–134) |
-| Full table | 410 / 375 (353–449) | 308 / 336 (271–360) |
-| GPU JSON | 168 / 179 (154–237) | 162 / 223 (139–260) |
-| Interactive startup | 215 / 208 (201–219) | 130 / 132 (117–135) |
+| Fast table | 261 / 249 (240–283) | 163 / 143 (138–165) |
+| Full table | 452 / 456 (373–473) | 342 / 353 (271–367) |
+| GPU JSON | 156 / 155 (141–216) | 211 / 156 (140–231) |
+| Interactive startup | 247 / 248 (237–264) | 144 / 162 (138–164) |
 
 Fast and interactive startup were consistently quicker. GPU diagnostics gained a whole-device counter and had variable latency. During the GPU workload both TR-300 and the independent IORegistry query reported 100%. A separate idle counter sample returned 0%.
 

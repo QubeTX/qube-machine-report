@@ -23,7 +23,7 @@ pub fn collect(mode: CollectMode) -> PlatformInfo {
             gpu_readings,
             architecture: get_architecture(translated),
             machine_model: get_machine_model(),
-            cpu_core_topology: get_core_topology(),
+            cpu_core_topology: get_core_topology(CommandTimeout::Fast),
             terminal: get_terminal(), // Fast: reads env vars
             shell: get_shell(),       // Fast: reads env var + quick subprocess
             display_resolution: None, // Skip system_profiler SPDisplaysDataType
@@ -77,7 +77,7 @@ pub fn collect(mode: CollectMode) -> PlatformInfo {
         gpu_readings,
         architecture: get_architecture(translated),
         machine_model,
-        cpu_core_topology: get_core_topology(),
+        cpu_core_topology: get_core_topology(CommandTimeout::Normal),
         terminal: get_terminal(),
         shell: get_shell(),
         display_resolution,
@@ -452,7 +452,7 @@ fn get_machine_model() -> Option<String> {
 
 const MAX_PERF_LEVELS: usize = 16;
 
-fn get_core_topology() -> Option<String> {
+fn get_core_topology(timeout: CommandTimeout) -> Option<String> {
     // -i skips unknown keys on Intel and older macOS. Keep the key names so
     // an absent field cannot move a core count to another performance level.
     let mut args = vec!["-i".to_owned(), "hw.nperflevels".to_owned()];
@@ -460,7 +460,7 @@ fn get_core_topology() -> Option<String> {
         args.push(format!("hw.perflevel{level}.name"));
         args.push(format!("hw.perflevel{level}.physicalcpu"));
     }
-    let output = run_system_stdout("/usr/sbin/sysctl", args, CommandTimeout::Fast)?;
+    let output = run_system_stdout("/usr/sbin/sysctl", args, timeout)?;
     parse_core_topology(&output)
 }
 
@@ -782,7 +782,7 @@ mod tests {
             let _ = is_rosetta_translated();
             let _ = get_architecture(false);
             let _ = get_machine_model();
-            let _ = get_core_topology();
+            let _ = get_core_topology(CommandTimeout::Fast);
             let _ = detect_virtualization(None);
             return;
         }
