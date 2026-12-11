@@ -97,6 +97,10 @@ the `shell-installer` channel. On macOS, a fresh shell install can supersede an
   managed/Cargo binary and receipt. Linux has no competing native package
   channel.
 
+On Apple Silicon Macs, both `tr300` and `report` run natively as ARM64 binaries
+without Rosetta 2. Run `tr300` to check. The `ARCH` row reads `arm64` on a
+native run.
+
 These public commands and asset names never contain a version. Each downloaded
 wrapper is nevertheless bound to its immutable release tag and downloads the
 exact cargo-dist installer and archive from that tag.
