@@ -97,6 +97,10 @@ the `shell-installer` channel. On macOS, a fresh shell install can supersede an
   managed/Cargo binary and receipt. Linux has no competing native package
   channel.
 
+On Apple Silicon Macs, both `tr300` and `report` run natively as ARM64 binaries
+without Rosetta 2. Run `tr300` to check. The `ARCH` row reads `arm64` on a
+native run.
+
 These public commands and asset names never contain a version. Each downloaded
 wrapper is nevertheless bound to its immutable release tag and downloads the
 exact cargo-dist installer and archive from that tag.
@@ -349,7 +353,7 @@ Run `tr300 gpu` or `report gpu` for a snapshot of each graphics adapter. Use `tr
 | --- | --- |
 | Windows x64 and ARM64 | Adapter model, driver, dedicated and shared memory, busiest-engine activity, and supported driver sensors. NVIDIA adds VRAM, power, clocks and clock limits. |
 | Linux x64 and ARM64 | PCI and DRM adapter identity, AMD busy percentage, VRAM and sensors, Intel graphics clocks, and NVIDIA driver readings. ARM platform GPUs can report their driver even without sensors. |
-| macOS on Intel and Apple Silicon | GPU model, reported core count, Metal support, displays, and dedicated or unified memory information. |
+| macOS on Intel and Apple Silicon | GPU model, reported core count, Metal support, displays, and dedicated or unified memory information. The development build also shows device-wide utilization when the driver supplies a counter for the identified adapter. |
 
 The regular report can include activity and temperature beside the corresponding GPU. Startup fits a short reading to the terminal. On hybrid machines several GPUs can be busy at the same time. For Windows, the busiest-engine reading and the NVIDIA driver utilization reading have different sampling windows.
 

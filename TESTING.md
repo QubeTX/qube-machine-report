@@ -7,6 +7,40 @@ as passed.
 
 ## Per-version verification log
 
+### M6 MacBook Pro qualification — development candidate, 2026-12-10
+
+Tested the managed 5.4.2 pair and native candidate on a MacBook Pro (`Mac18,1`, macOS 27.2.1 build 26B7131). Both installed signatures passed strict verification. The candidate's `tr300` and `report` agreed with native tools on the 2 Super + 4 Performance + 6 Efficiency cores, 32 GiB RAM, APFS system volume, swap, display, FileVault state, network addresses, battery and 12-core unified-memory GPU. Comparisons used `sysctl`, `sw_vers`, `vm_stat`, `statvfs`, `scutil`, `pmset`, `fdesetup`, and System Profiler. Dynamic memory and disk comparisons allowed for intervening allocations.
+
+Rust 1.95 passed fmt, Clippy with warnings denied, 259 native tests and the dist build. Both commands passed Fast/Full/GPU JSON, text, ASCII, help, redirected startup, CLI conflict and all four explicit Markdown save forms in a temporary home. Ordinary reports left Downloads empty. The local PTY suite exercised Bash, Zsh, Fish 4.9.3, PowerShell 7, settings, small viewports and nested shells. The managed installer transaction fixtures passed.
+
+The public curl installer installed 5.4.1 in a sandboxed temporary home. Its `report update --json` selected the shell-installer channel and upgraded both commands and the receipt to 5.4.2. Complete uninstall removed that pair and receipt. SHA-256 checks verified the original workstation installation afterward. Both candidate command names displayed a GPU percentage in Fast, Full, interactive startup and saved Markdown.
+
+An external Rust consumer passed Fast and Full collection and both public report generators. Candidate `d60613f4` passed release planning, the advisory audit, the full CI gate and qualification marker. Native Intel and Apple Silicon exercised the PKG lifecycle. Linux x64/ARM64 and Windows x64/ARM64 passed their respective gates, including the native ARM64 Windows installer lifecycle. [Full CI](https://github.com/QubeTX/qube-machine-report/actions/runs/48710385822) · [Release plan](https://github.com/QubeTX/qube-machine-report/actions/runs/48710385838)
+
+**Latency in milliseconds.** Both builds used Rust 1.95 and the dist profile on this Mac. Each batch measured 11 warmed, interleaved runs per build and mode with alternating build order. The PTY was 80×25. Each cell gives the two batch medians and the overall observed range.
+
+| Mode | 5.4.2 baseline | Candidate |
+| --- | --- | --- |
+| Fast table | 261 / 249 (240–283) | 163 / 143 (138–165) |
+| Full table | 452 / 456 (373–473) | 342 / 353 (271–367) |
+| GPU JSON | 156 / 155 (141–216) | 211 / 156 (140–231) |
+| Interactive startup | 247 / 248 (237–264) | 144 / 162 (138–164) |
+
+Fast and interactive startup were consistently quicker. GPU diagnostics gained a whole-device counter and had variable latency. During the GPU workload both TR-300 and the independent IORegistry query reported 100%. A separate idle counter sample returned 0%.
+
+**Opt-in sensor research.** Run `python3 scripts/sample-macos-sensors.py /path/to/macmon` to take one 500 ms sample. We used the checksum-verified arm64 macmon 0.12.2 release as an unprivileged external reference. The values below are medians of three samples at background activity, during an eight-second four-worker CPU workload, and during an eight-second GPU workload. The diagnostic took 574–579 ms at the median. [macmon 0.12.2](https://github.com/vladkens/macmon/releases/tag/v0.12.2)
+
+| Source reading | Background | CPU workload | GPU workload |
+| --- | ---: | ---: | ---: |
+| Average CPU temperature (°C) | 59.3 | 66.3 | 68.1 |
+| Average GPU temperature (°C) | 57.6 | 60.7 | 74.3 |
+| Fan 0 actual speed (RPM) | 0 | 0 | 2,500 |
+| Estimated CPU power (W) | 1.67 | 20.52 | 4.90 |
+| Estimated GPU power (W) | 1.76 | 1.66 | 20.37 |
+| Estimated whole-chip power (W) | 4.94 | 24.53 | 27.30 |
+
+The I/O Registry advertised 48 PMU temperature services and 88 power services. Enumeration alone supplied no calibrated measurements. macmon uses model-specific private interfaces. Its readings establish feasibility on this model and OS. Production thermals, RPM and watts retain their optional-value contract. Apple's `powermetrics` required administrator access, so independent power calibration remains open. An operator can capture a one-sample reference with `sudo /usr/bin/powermetrics --samplers cpu_power,gpu_power,thermal -i 500 -n 1`. The thermal sampler reports pressure. [macmon power source notes](https://github.com/vladkens/macmon/blob/v0.12.2/readme.md#power-sources-and-macos-27)
+
 ### v5.4.2 — Windows managed updates and GPU reports (2026-12-07)
 
 The registry and all 44 public downloads matched the tested release. Native Windows ARM64 verified recovery from older managed clients and conversion of emulated 5.4.2 to native binaries using each command name. All ten applicable public Windows jobs passed. Both native Mac package and DMG upgrade paths and the Linux managed installer passed. The physical Intel/NVIDIA workstation upgraded its existing Global MSI to 5.4.2. Both installed commands matched the portable archive and passed their detailed, standard and startup reports. [Release and workstation verification](docs/agents/handoff/2026-12-07-v5.4.2-managed-gpu-update.md)
@@ -1763,6 +1797,7 @@ The "Last verified" column tracks which release confirmed each row. Update as pa
 | **macOS Intel (Sonoma 14.x)** | OS shows "macOS 14.x"; CPU brand contains "Intel"; uptime present; battery on laptop | — |
 | **macOS Apple Silicon M1** | CPU brand "Apple M1/Pro/Max" matches; nonzero native frequency when the OS exposes one; arm64 arch; cores show P/E split | — |
 | **macOS Apple Silicon M2** | Native full/fast table+JSON; model/build/boot/display/FileVault/battery parity; P/E topology; memory definitions; privacy keys; speed | v4.0.0 — MacBook Pro M2, Mac14,7, macOS 26.3.1 (25D2128) |
+| **macOS Apple Silicon M6** | Full/Fast/GPU, hardware and sensor parity, save, settings, startup and paired latency | 5.4.2 baseline and development candidate on Mac18,1, macOS 27.2.1 (26B7131). See the M6 qualification above. |
 | **macOS Apple Silicon M3 / M4** | CPU brand exact (no "Apple M1" stale); cores P/E; Mac marketing name correct; battery health present | — |
 | **macOS Apple Silicon under Rosetta 2** | Arch shows host+process scopes; native profiler preserves model/display/battery; translated compatibility frequency stays null | v4.0.0 — x86_64 release binary under Rosetta on Mac14,7 |
 | **Ubuntu 22.04+ (systemd-resolved)** | DNS row shows upstream resolvers, NOT 127.0.0.53 | — |

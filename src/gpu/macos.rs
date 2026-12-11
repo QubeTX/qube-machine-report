@@ -1,13 +1,38 @@
 use super::{Adapter, Depth};
-use crate::collectors::command::{run_system_stdout, CommandTimeout};
+use crate::collectors::command::{run_system_output, run_system_stdout, CommandTimeout};
 use crate::collectors::platform::macos::{get_gpus_fast, is_rosetta_translated};
 use serde_json::Value;
 
 pub(super) fn collect(depth: Depth) -> Vec<Adapter> {
-    let fast_names = || get_gpus_fast().into_iter().map(Adapter::named).collect();
-    if matches!(depth, Depth::Summary(_)) {
-        return fast_names();
+    if let Depth::Summary(mode) = depth {
+        let timeout = match mode {
+            crate::CollectMode::Fast => CommandTimeout::Fast,
+            crate::CollectMode::Full => CommandTimeout::Normal,
+        };
+        return adapters_with_activity(None, read_accelerators(timeout).as_ref(), || {
+            get_gpus_fast(timeout)
+        });
     }
+    collect_with_profiler(display_snapshot).1
+}
+
+/// Standard reports share this profiler snapshot with their other collectors.
+/// The independent driver query runs while system_profiler is gathering data.
+pub(crate) fn collect_with_profiler(
+    profiler: impl FnOnce() -> Option<Value>,
+) -> (Option<Value>, Vec<Adapter>) {
+    std::thread::scope(|scope| {
+        let query = scope.spawn(|| read_accelerators(CommandTimeout::Normal));
+        let snapshot = profiler();
+        let registry = query.join().unwrap_or_default();
+        let adapters = adapters_with_activity(snapshot.as_ref(), registry.as_ref(), || {
+            get_gpus_fast(CommandTimeout::Normal)
+        });
+        (snapshot, adapters)
+    })
+}
+
+fn display_snapshot() -> Option<Value> {
     // Only the explicit GPU command uses system_profiler here. Standard reports
     // continue sharing their existing profiler snapshot; startup uses ioreg.
     let native = is_rosetta_translated()
@@ -31,11 +56,98 @@ pub(super) fn collect(depth: Depth) -> Vec<Adapter> {
             CommandTimeout::Slow,
         )
     });
-    output
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .map(|value| parse(&value))
-        .filter(|a| !a.is_empty())
-        .unwrap_or_else(fast_names)
+    output.and_then(|s| serde_json::from_str(&s).ok())
+}
+
+/// Sample only the accelerator roots. Children can contain other devices and
+/// engine-specific counters do not describe whole-device utilization.
+fn read_accelerators(timeout: CommandTimeout) -> Option<plist::Value> {
+    run_system_output(
+        "/usr/sbin/ioreg",
+        ["-a", "-r", "-d", "1", "-c", "IOAccelerator"],
+        timeout,
+    )
+    .filter(|output| output.status.success())
+    .and_then(|output| plist::Value::from_reader_xml(output.stdout.as_slice()).ok())
+}
+
+fn adapters_with_activity(
+    snapshot: Option<&Value>,
+    registry: Option<&plist::Value>,
+    fallback_names: impl FnOnce() -> Vec<String>,
+) -> Vec<Adapter> {
+    let entries = registry.and_then(plist::Value::as_array);
+    let readings: Vec<_> = entries
+        .into_iter()
+        .flatten()
+        .filter_map(accelerator_reading)
+        .collect();
+    let mut adapters = snapshot.map(parse).unwrap_or_default();
+    if adapters.is_empty() {
+        adapters.extend(readings.iter().map(|(name, _)| Adapter::named(*name)));
+        if readings.is_empty() || entries.is_some_and(|entries| entries.len() != readings.len()) {
+            // Some older drivers expose their model only via IOGPUDevice.
+            // Preserve those names even when a different accelerator has stats.
+            for name in fallback_names() {
+                if !adapters
+                    .iter()
+                    .any(|gpu| gpu.name.eq_ignore_ascii_case(&name))
+                {
+                    adapters.push(Adapter::named(name));
+                }
+            }
+        }
+    }
+    apply_activity(&mut adapters, &readings);
+    adapters
+}
+
+fn accelerator_reading(entry: &plist::Value) -> Option<(&str, Option<f64>)> {
+    let entry = entry.as_dictionary()?;
+    let model = entry.get("model")?;
+    let name = model
+        .as_string()
+        .or_else(|| std::str::from_utf8(model.as_data()?).ok())?
+        .trim_end_matches('\0')
+        .trim();
+    if name.is_empty() {
+        return None;
+    }
+    let usage = entry
+        .get("PerformanceStatistics")
+        .and_then(plist::Value::as_dictionary)
+        .and_then(|stats| stats.get("Device Utilization %"))
+        .and_then(|value| {
+            value
+                .as_unsigned_integer()
+                .map(|n| n as f64)
+                .or_else(|| value.as_real())
+        })
+        .filter(|n| (0.0..=100.0).contains(n));
+    Some((name, usage))
+}
+
+fn apply_activity(adapters: &mut [Adapter], readings: &[(&str, Option<f64>)]) {
+    for &(name, usage) in readings {
+        let Some(usage) = usage else { continue };
+        if readings
+            .iter()
+            .filter(|(n, _)| n.eq_ignore_ascii_case(name))
+            .count()
+            != 1
+        {
+            continue;
+        }
+        let mut matches = adapters
+            .iter_mut()
+            .filter(|gpu| gpu.name.eq_ignore_ascii_case(name));
+        if let Some(gpu) = matches.next() {
+            if matches.next().is_none() {
+                gpu.utilization_percent = Some(usage);
+                gpu.utilization_source = Some("IOAccelerator".into());
+            }
+        }
+    }
 }
 
 fn display_text<'a>(data: &'a Value, key: &str) -> Option<&'a str> {
@@ -57,7 +169,7 @@ fn memory_bytes(value: &str) -> Option<u64> {
         .flatten()
 }
 
-pub(crate) fn parse(snapshot: &Value) -> Vec<Adapter> {
+fn parse(snapshot: &Value) -> Vec<Adapter> {
     snapshot["SPDisplaysDataType"]
         .as_array()
         .into_iter()
@@ -107,6 +219,53 @@ pub(crate) fn parse(snapshot: &Value) -> Vec<Adapter> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn whole_device_counter_matches_one_adapter_in_each_inventory() {
+        let xml = br#"<?xml version="1.0"?><plist version="1.0"><dict><key>model</key><data>TTYA</data><key>PerformanceStatistics</key><dict><key>Device Utilization %</key><integer>0</integer><key>Renderer Utilization %</key><integer>80</integer></dict></dict></plist>"#;
+        let entry = plist::Value::from_reader_xml(xml.as_slice()).unwrap();
+        assert_eq!(accelerator_reading(&entry), Some(("M6", Some(0.0))));
+        let mut gpus = vec![
+            Adapter::named("Apple M6"),
+            Adapter::named("AMD"),
+            Adapter::named("AMD"),
+        ];
+        apply_activity(&mut gpus, &[("apple m6", Some(0.0)), ("AMD", Some(19.0))]);
+        assert_eq!(gpus[0].utilization_percent, Some(0.0));
+        assert!(gpus[1..].iter().all(|g| g.utilization_percent.is_none()));
+        let mut single = [Adapter::named("AMD")];
+        apply_activity(&mut single, &[("AMD", None), ("AMD", Some(34.0))]);
+        assert_eq!(single[0].utilization_percent, None);
+        for counter in [
+            "<integer>101</integer>",
+            "<integer>-1</integer>",
+            "<string>0</string>",
+        ] {
+            let invalid = std::str::from_utf8(xml)
+                .unwrap()
+                .replace("<integer>0</integer>", counter);
+            let entry = plist::Value::from_reader_xml(invalid.as_bytes()).unwrap();
+            assert_eq!(accelerator_reading(&entry), Some(("M6", None)));
+        }
+    }
+
+    #[test]
+    fn incomplete_accelerator_inventory_preserves_legacy_names() {
+        let xml = br#"<plist version="1.0"><array>
+            <dict><key>model</key><string>Discrete GPU</string>
+                <key>PerformanceStatistics</key><dict><key>Device Utilization %</key><real>41.5</real></dict>
+            </dict>
+            <dict><key>PerformanceStatistics</key><dict><key>Device Utilization %</key><integer>12</integer></dict></dict>
+        </array></plist>"#;
+        let registry = plist::Value::from_reader_xml(xml.as_slice()).unwrap();
+        let adapters = adapters_with_activity(None, Some(&registry), || {
+            vec!["Integrated GPU".into(), "Discrete GPU".into()]
+        });
+        assert_eq!(adapters.len(), 2);
+        assert_eq!(adapters[0].utilization_percent, Some(41.5));
+        assert_eq!(adapters[1].name, "Integrated GPU");
+        assert_eq!(adapters[1].utilization_percent, None);
+    }
+
     #[test]
     fn integrated_and_discrete_memory_and_displays_remain_separate() {
         let snapshot = serde_json::json!({"SPDisplaysDataType":[

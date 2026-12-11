@@ -12,6 +12,11 @@
 
 ## Done
 
+- [x] **Qualify TR-300 on the M6 MacBook Pro** - physical hardware, sensors, curl lifecycle, latency and native CI verified (ms #hw4) (owner codex) (done 2026-12-10) #macm6
+  - [x] Verify Mac GPU activity, CPU topology and report performance
+  - [x] Exercise both commands and account settings on the physical Mac
+  - [x] Record opt-in sensor findings and qualify the candidate in native CI
+
 - [x] **Ship TR-300 5.4.2 GPU reporting and native Windows ARM64** - verified both installer architectures, the public updater, production guides and this workstation (owner codex) (done 2026-12-07) #gpu54
 
 - [x] **Finish workstation verification after the TR-300 5.3.0 settings release** - upgraded the Global MSI from 5.4.1 to 5.4.2 and tested both installed commands (owner codex) (done 2026-12-07) #cfgkeys
