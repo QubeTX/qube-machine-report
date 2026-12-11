@@ -43,11 +43,17 @@ pub fn collect(mode: CollectMode) -> PlatformInfo {
     // One structured snapshot supplies hardware, displays, power, and software
     // data. This avoids multiple localized text parses and expensive repeated
     // system_profiler launches.
-    let snapshot = get_system_profiler_snapshot(translated);
-    let (gpus, display_resolution) = snapshot
+    let (snapshot, gpu_readings) =
+        crate::gpu::macos::collect_with_profiler(|| get_system_profiler_snapshot(translated));
+    let (mut gpus, display_resolution) = snapshot
         .as_ref()
         .map(parse_display_info)
-        .unwrap_or_else(|| (get_gpus_fast(), None));
+        .unwrap_or_default();
+    if gpus.is_empty() {
+        for gpu in &gpu_readings {
+            push_unique_case_insensitive(&mut gpus, &gpu.name);
+        }
+    }
     let machine_model = snapshot
         .as_ref()
         .and_then(parse_machine_model)
@@ -68,10 +74,7 @@ pub fn collect(mode: CollectMode) -> PlatformInfo {
         display_server: Some("Quartz".to_string()),
         windows_edition: None,
         gpus,
-        gpu_readings: snapshot
-            .as_ref()
-            .map(crate::gpu::macos::parse)
-            .unwrap_or_default(),
+        gpu_readings,
         architecture: get_architecture(translated),
         machine_model,
         cpu_core_topology: get_core_topology(),
@@ -337,15 +340,11 @@ fn parse_machine_model(snapshot: &serde_json::Value) -> Option<String> {
 }
 
 /// Get GPU names quickly using ioreg (fast, ~20-40ms vs system_profiler ~1-2s)
-pub(crate) fn get_gpus_fast() -> Vec<String> {
+pub(crate) fn get_gpus_fast(timeout: CommandTimeout) -> Vec<String> {
     let mut gpus = Vec::new();
 
     // Try ioreg for discrete/integrated GPUs
-    if let Some(stdout) = run_system_stdout(
-        "/usr/sbin/ioreg",
-        ["-rc", "IOGPUDevice"],
-        CommandTimeout::Normal,
-    ) {
+    if let Some(stdout) = run_system_stdout("/usr/sbin/ioreg", ["-rc", "IOGPUDevice"], timeout) {
         for line in stdout.lines() {
             let trimmed = line.trim();
             if trimmed.contains("\"model\"") {
@@ -365,7 +364,7 @@ pub(crate) fn get_gpus_fast() -> Vec<String> {
         if let Some(output) = run_system_stdout(
             "/usr/sbin/sysctl",
             ["-n", "machdep.cpu.brand_string"],
-            CommandTimeout::Normal,
+            timeout,
         ) {
             let brand = output.trim().to_string();
             if brand.contains("Apple") {
@@ -451,38 +450,47 @@ fn get_machine_model() -> Option<String> {
     }
 }
 
+const MAX_PERF_LEVELS: usize = 16;
+
 fn get_core_topology() -> Option<String> {
+    // -i skips unknown keys on Intel and older macOS. Keep the key names so
+    // an absent field cannot move a core count to another performance level.
+    let mut args = vec!["-i".to_owned(), "hw.nperflevels".to_owned()];
+    for level in 0..MAX_PERF_LEVELS {
+        args.push(format!("hw.perflevel{level}.name"));
+        args.push(format!("hw.perflevel{level}.physicalcpu"));
+    }
+    let output = run_system_stdout("/usr/sbin/sysctl", args, CommandTimeout::Fast)?;
+    parse_core_topology(&output)
+}
+
+fn parse_core_topology(output: &str) -> Option<String> {
+    let fields: std::collections::HashMap<_, _> = output
+        .lines()
+        .filter_map(|line| line.split_once(": "))
+        .collect();
+    let count: usize = fields.get("hw.nperflevels")?.trim().parse().ok()?;
     let mut levels = Vec::new();
-    let count = sysctl_usize("hw.nperflevels")?;
-    for index in 0..count.min(16) {
-        let name = run_system_stdout(
-            "/usr/sbin/sysctl",
-            ["-n", &format!("hw.perflevel{}.name", index)],
-            CommandTimeout::Normal,
-        )
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty());
-        let count = sysctl_usize(&format!("hw.perflevel{}.physicalcpu", index));
-        let (Some(name), Some(count)) = (name, count) else {
-            continue;
-        };
-        let label = match name.to_ascii_lowercase().as_str() {
-            value if value.contains("performance") => "P".to_string(),
-            value if value.contains("efficiency") => "E".to_string(),
-            _ => name,
-        };
-        if count > 0 {
-            levels.push(format!("{}{}", count, label));
+    for index in 0..count.min(MAX_PERF_LEVELS) {
+        let name = fields
+            .get(format!("hw.perflevel{index}.name").as_str())
+            .map(|s| s.trim());
+        let cores = fields
+            .get(format!("hw.perflevel{index}.physicalcpu").as_str())
+            .and_then(|s| s.trim().parse::<usize>().ok());
+        if let (Some(name), Some(cores)) = (name, cores) {
+            if name.is_empty() || cores == 0 {
+                continue;
+            }
+            let label = match name.to_ascii_lowercase().as_str() {
+                value if value.contains("performance") => "P",
+                value if value.contains("efficiency") => "E",
+                _ => name,
+            };
+            levels.push(format!("{cores}{label}"));
         }
     }
     (levels.len() > 1).then(|| levels.join(" + "))
-}
-
-fn sysctl_usize(name: &str) -> Option<usize> {
-    run_system_stdout("/usr/sbin/sysctl", ["-n", name], CommandTimeout::Normal)?
-        .trim()
-        .parse()
-        .ok()
 }
 
 /// Get terminal emulator name
@@ -769,19 +777,36 @@ mod tests {
     #[test]
     fn gpu_probe_ignores_path_and_working_directory_helpers() {
         if crate::collectors::command::test_helpers::is_probe_child() {
-            let _ = get_gpus_fast();
+            let _ = crate::gpu::collect(crate::gpu::Depth::Summary(CollectMode::Fast));
+            let _ = get_gpus_fast(CommandTimeout::Fast);
             let _ = is_rosetta_translated();
             let _ = get_architecture(false);
             let _ = get_machine_model();
             let _ = get_core_topology();
             let _ = detect_virtualization(None);
-            let _ = sysctl_usize("hw.ncpu");
             return;
         }
         crate::collectors::command::test_helpers::assert_probe_ignores_path(
             "collectors::platform::macos::tests::gpu_probe_ignores_path_and_working_directory_helpers",
             &["ioreg", "sysctl"],
         );
+    }
+
+    #[test]
+    fn grouped_topology_keeps_counts_with_their_level() {
+        let fields = "hw.nperflevels: 3\nhw.perflevel0.name: Super\nhw.perflevel2.physicalcpu: 6\nhw.perflevel1.name: Performance\nhw.perflevel2.name: Efficiency\nhw.perflevel1.physicalcpu: 4";
+        assert_eq!(parse_core_topology(fields).as_deref(), Some("4P + 6E"));
+        assert_eq!(
+            parse_core_topology(&format!("{fields}\nhw.perflevel0.physicalcpu: 2")).as_deref(),
+            Some("2Super + 4P + 6E")
+        );
+        assert_eq!(
+            parse_core_topology(
+                "hw.nperflevels: 1\nhw.perflevel0.name: Performance\nhw.perflevel0.physicalcpu: 6"
+            ),
+            None
+        );
+        assert_eq!(parse_core_topology(""), None);
     }
 
     #[test]

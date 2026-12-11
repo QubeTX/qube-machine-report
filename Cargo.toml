@@ -82,6 +82,9 @@ libc = "0.2"
 # Pinning here clears RUSTSEC-2025-0040 / 2023-0040 / 2023-0059.
 uzers = "0.12"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+plist = { version = "1", default-features = false }
+
 [dev-dependencies]
 assert_cmd = "2"
 predicates = "3"
