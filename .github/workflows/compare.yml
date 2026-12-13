@@ -76,7 +76,8 @@ jobs:
               print('Native profiler',[(x.get('_name'),x.get('sppci_model')) for x in snapshot.get('SPDisplaysDataType',[])])
               print('Native CPU',sp.check_output(['/usr/sbin/sysctl','-n','machdep.cpu.brand_string'],text=True).strip())
               for klass in ('IOAccelerator','IOGPUDevice'):
-                  roots=plistlib.loads(sp.check_output(['/usr/sbin/ioreg','-a','-r','-d','1','-c',klass]))
+                  raw=sp.check_output(['/usr/sbin/ioreg','-a','-r','-d','1','-c',klass])
+                  roots=plistlib.loads(raw) if raw.strip() else []
                   print('Native',klass,[(x.get('model'),x.get('IOClass')) for x in roots])
               for binary in bins:
                   for flags in [['--fast','--json'],['--json'],['gpu','--json']]:
