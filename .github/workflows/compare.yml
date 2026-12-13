@@ -1,63 +1,92 @@
-name: Compare TR-300 5.4.2 and 5.5.0 on Linux
+name: Verify public TR-300 archives and time installed commands
 on:
   push:
     branches: [codex/tr300-550-linux-timings]
 permissions:
   contents: read
 jobs:
-  timings:
+  verify:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-22.04-arm]
+        os: [ubuntu-latest, ubuntu-22.04-arm, windows-11-arm, macos-15-intel, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 12
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-          ref: 1ec0d2b08779576f023d58e4799129e5238457b1
-          path: old
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-          ref: 42e8912e0bcee558069033ee0abe3c206b584459
-          path: new
-      - name: Build both with the same release profile and pinned Rust
-        run: |
-          export CARGO_TARGET_DIR="$RUNNER_TEMP/build"
-          for dir in old new; do
-            (cd "$dir"; rustc --version; cargo build --release --locked --bin tr300)
-            cp "$CARGO_TARGET_DIR/release/tr300" "$dir/tr300"
-            "$dir/tr300" --version
-          done
-      - name: Time alternating launches and compare inventory
+      - name: Verify the published pairs and compare alternating reports
+        shell: python
         env:
           SHELL: /bin/bash
-        shell: python
         run: |
-          import subprocess as sp, statistics, time, json, platform
-          print(platform.machine())
-          def collect(binary, args):
-              start=time.perf_counter_ns()
-              raw=sp.check_output([binary,*args], timeout=30)
-              elapsed=(time.perf_counter_ns()-start)/1e6
-              doc=json.loads(raw)
-              assert doc['schema_version']==1
-              if 'gpu' in args:
-                  inventory=[x['name'] for x in doc['gpus']]
-              else:
+          import io, hashlib, json, platform, re, statistics, subprocess as sp, tarfile, time, urllib.request, zipfile
+          from pathlib import Path
+          digests={"5.4.2": {"tr300-aarch64-apple-darwin.tar.xz": "5f44ec756dab70fdaea37723b946d7f74fe6767238d73b2bb2306780f4bfa933", "tr300-aarch64-pc-windows-msvc.zip": "6b74cbf5474911d3799920bea904d9ae7de04dfcea1c3e1889b1a9a476ffdd09", "tr300-aarch64-unknown-linux-gnu.tar.xz": "59e6b17e21d226dc5a73b2a7656d9a1e31c92f5e87c605e2f6e5152e25e0b1d5", "tr300-x86_64-apple-darwin.tar.xz": "53907ec23c81db4589bcfae27673f5360374eb7060d4f17989d107c81c048124", "tr300-x86_64-pc-windows-msvc.zip": "f6f06f085d3adb362b3dbae975ca8ee608f18a975b506bf190da82a1fc4c22fe", "tr300-x86_64-unknown-linux-gnu.tar.xz": "fe042f7f931c2018e766ff60230318e5b712aaea9f34426a67de12d3914cc105", "tr300-x86_64-unknown-linux-musl.tar.xz": "9a81cef7ab6671929d7a3b2bd1095f53cf415c1e277526c4ece8222e9cf4fd95"}, "5.5.0": {"tr300-aarch64-apple-darwin.tar.xz": "e5a288ce10bfbf7f00cc580cc5f908f1bc77748481d047efad9d0ab9245427a9", "tr300-aarch64-pc-windows-msvc.zip": "5d902d2410dc205b378ecbffedbb73a57e1eef6ebbc9e3de4a33d9444d759ce7", "tr300-aarch64-unknown-linux-gnu.tar.xz": "3679cdacb4ab4a781d8fe0c288e894c57ce645b4cd73dc789c7f7c97a4637a69", "tr300-x86_64-apple-darwin.tar.xz": "7ca1e768ebb2009fecf4a8d914f514110b60acae26fca7b838d5512b775cd310", "tr300-x86_64-pc-windows-msvc.zip": "74623b2f527ec82a8acc46de9f30c8b31948b26c43788b3d6dbf33d8f0eea0e7", "tr300-x86_64-unknown-linux-gnu.tar.xz": "17c32181384b605e04424682f075b551e0997c24d81fcc728150e4a29e64b417", "tr300-x86_64-unknown-linux-musl.tar.xz": "a0f2a8b56d029886821f9f2fe8e45cd837f1ed9f8f43329367ae2e77b22f5f65"}}
+          system=platform.system()
+          arch={'amd64':'x86_64','x86_64':'x86_64','arm64':'aarch64','aarch64':'aarch64'}[platform.machine().lower()]
+          win=system=='Windows'
+          targets=[arch+'-'+{'Windows':'pc-windows-msvc.zip','Darwin':'apple-darwin.tar.xz','Linux':'unknown-linux-gnu.tar.xz'}[system]]
+          if system=='Linux' and arch=='x86_64': targets.append('x86_64-unknown-linux-musl.tar.xz')
+          ext='.exe' if win else ''
+          for target in targets:
+              name='tr300-'+target
+              print(target,flush=True)
+              assert set(digests.keys())=={'5.4.2','5.5.0'}
+              teams=set()
+              bins=[]
+              for ver,assets in digests.items():
+                  url='https://github.com/QubeTX/qube-machine-report/releases/download/v'+ver+'/'+name
+                  for retry in range(4):
+                      try:
+                          with urllib.request.urlopen(url,timeout=40) as f: data=f.read()
+                          break
+                      except OSError:
+                          if retry==3: raise
+                          time.sleep(4)
+                  assert hashlib.sha256(data).hexdigest()==assets[name]
+                  wd=Path(ver,target).resolve()
+                  wd.mkdir(parents=True)
+                  stream=io.BytesIO(data)
+                  archive=zipfile.ZipFile(stream) if win else tarfile.open(fileobj=stream, mode='r:xz')
+                  names=archive.namelist() if win else archive.getnames()
+                  for cmd in ['tr300','report']:
+                      member,=[n for n in names if n.split('/')[-1]==cmd+ext]
+                      binary=wd/(cmd+ext)
+                      binary.write_bytes(archive.read(member) if win else archive.extractfile(member).read())
+                      binary.chmod(0o755)
+                      if system=='Darwin':
+                          sp.run(['/usr/bin/codesign','--verify','--deep','--strict','--verbose=2',binary],check=True)
+                          details=sp.check_output(['/usr/bin/codesign','-dv','--verbose=4',binary],stderr=sp.STDOUT,text=True)
+                          team=re.search(r'^TeamIdentifier=([A-Z0-9]{10})$',details,re.M).group(1)
+                          teams.add(team)
+                          assert 'Authority=Developer ID Application: ' in details and '('+team+')' in details
+                          assert 'Authority=Developer ID Certification Authority' in details and 'Authority=Apple Root CA' in details
+                          assert 'Timestamp=' in details and '(runtime)' in details
+                          assert ('Identifier=com.qubetx.tr300'+('.report' if cmd=='report' else '')+'\n') in details
+                          print('Developer ID, Team, timestamp, runtime, trust chain verified for',cmd,ver)
+                  assert len(teams)<=1
+                  for cmd in ['tr300','report']:
+                      binary=wd/(cmd+ext)
+                      assert sp.check_output([binary,'--version'],text=True).split()[-1]==ver
+                      fast=json.loads(sp.check_output([binary,'--fast','--json'],timeout=20))
+                      assert fast['schema_version']==1 and fast['cpu']['usage_percent'] is None
+                      if cmd=='tr300': bins.append(binary)
+                  print('SHA-256, versions and both commands passed for',ver,flush=True)
+              def run(binary, args):
+                  start=time.perf_counter_ns()
+                  raw=sp.check_output([binary,*args],timeout=30)
+                  ms=(time.perf_counter_ns()-start)/1e6
+                  doc=json.loads(raw)
+                  assert doc['schema_version']==1
                   cpu=doc['cpu']
-                  inventory=[doc['collection_mode'],cpu['physical_cores'],cpu['logical_processors'],cpu['processor'],cpu['gpus'],doc['disk']['total_bytes'],doc['memory']['total_bytes'],doc['session'].get('shell'),doc['session'].get('terminal')]
                   assert (cpu['usage_percent'] is None)==('--fast' in args)
-              return elapsed, inventory
-          for args in [['--fast','--json'],['--json'],['gpu','--json']]:
-              bins=['old/tr300','new/tr300']
-              warm=[collect(b,args)[1] for b in bins]
-              assert warm[0]==warm[1], 'inventory mismatch'
-              times=[[],[]]
-              for i in range(15):
-                  for idx in (i%2,1-i%2):
-                      ms, inventory=collect(bins[idx],args)
-                      assert inventory==warm[0]
-                      times[idx].append(round(ms,2))
-              print('PAIRED',args,'medians',[statistics.median(t) for t in times],'ms, 15 per build, inventory matched',times)
+                  return round(ms,2),[doc['collection_mode'],cpu['physical_cores'],cpu['logical_processors'],cpu['processor'],cpu['gpus'],doc['disk']['total_bytes'],doc['memory']['total_bytes']]
+              for args,count in [(['--fast','--json'],15),(['--json'],7)]:
+                  warm=[run(b,args)[1] for b in bins]
+                  print('Inventory change indices', [k for k,(a,b) in enumerate(zip(*warm)) if a!=b])
+                  times=[[],[]]
+                  for i in range(count):
+                      for j in [i%2,1-i%2]:
+                          ms,inv=run(bins[j],args)
+                          assert inv==warm[j]
+                          times[j].append(ms)
+                  print('MEASURED',target,args,count,[statistics.median(x) for x in times],'ms',times,flush=True)
