@@ -9,9 +9,29 @@ as passed.
 
 ### v5.5.0 — 2026-12-13
 
-The candidate integrates the [M6 qualification](#m6-macbook-pro-qualification--development-candidate-2026-12-10) with Windows and Linux performance work. Two Windows 11 traces on a Core Ultra 7 155H attributed 327–351 ms of Fast to initializing CPU counters and the two-second Full delay to an optional BitLocker probe without a reading. GPU discovery and the NVIDIA query took about 17 and 82 ms respectively in the second Fast trace.
+[TR-300 5.5.0](https://github.com/QubeTX/qube-machine-report/releases/tag/v5.5.0) and [the crate](https://crates.io/crates/tr300/5.5.0) correspond to `cd3c58bfc26a429b0ca1be8cee67fbce7d00c98a`. The [publication record](docs/agents/handoff/2026-12-13-v5.5.0-performance.md) includes the CI and release runs, immutable artifact IDs, SHA-256 checks, installation evidence and coverage limits.
 
-An initial interleaved release-build check against the 5.4.2 Windows collectors measured Fast table medians of 433 and 111 ms, Fast JSON of 520 and 127 ms (11 samples each), and Full JSON of 2,065 and 1,612 ms (seven samples each). Five detailed GPU runs varied with load, with no speed claim. The reports retained 16 physical cores, 22 threads, 6P + 10E, both GPUs, and unavailable Windows CPU temperature. Independent review prompted a follow-up for consistent processor counts across Windows processor groups and a fallback for blank ARM64 processor names.
+The release incorporates the [M6 qualification](#m6-macbook-pro-qualification--development-candidate-2026-12-10) below. On the Windows 11 Core Ultra 7 155H, two traces attributed 327–351 ms of Fast to starting CPU counters and two seconds of Full to the optional BitLocker query returning no data. The optimized path still attempts the encryption query and retains CPU and GPU sampling windows. Independent review prompted consistent counts across processor groups and a fallback for a blank ARM64 processor name.
+
+Local checks passed formatting, strict Clippy, 268 tests with one disposable installer test ignored, packaging, locked dry-run publication, the dist plan, installer fixtures and workflow checks. The dependency audit passed with one allowed warning for unmaintained `chrono` (RUSTSEC-2026-0543). The [development comparison](https://github.com/QubeTX/qube-machine-report/actions/runs/49076547166) measured Linux x64 and ARM64 builds at the final PR revision.
+
+**Published binaries, median milliseconds.** Each build had a warm-up. Timed launches alternated order. The [hosted comparison](https://github.com/QubeTX/qube-machine-report/actions/runs/49081583162) used 15 Fast JSON and seven Full JSON launches per version. Physical PC results used 11 Fast JSON and seven Full JSON launches per version. Each cell compares 5.4.2 → 5.5.0.
+
+| Machine | Fast JSON | Full JSON |
+| --- | ---: | ---: |
+| Windows 11 x64, Core Ultra 7 155H | 321.39 → 97.64 | 2,041.35 → 1,357.51 |
+| Hosted Windows ARM64 | 237.29 → 27.96 | 1,249.89 → 1,254.26 |
+| Hosted Linux x64, glibc | 42.71 → 13.51 | 202.79 → 203.52 |
+| Hosted Linux x64, musl | 44.17 → 14.90 | 203.21 → 203.38 |
+| Hosted Linux ARM64 | 34.75 → 13.60 | 202.90 → 204.09 |
+| Hosted Intel Mac | 615.79 → 581.89 | 845.64 → 827.99 |
+| Hosted Apple Silicon | 423.92 → 384.30 | 560.81 → 605.69 |
+
+Linux Full retains the CPU sampling interval. No Full speedup is claimed for Linux or Windows ARM64. Linux was measured on native hosted machines. A physical Linux boot on this laptop and the Pi 4 remain untested. The [Windows ARM64 comparison](https://github.com/QubeTX/qube-machine-report/actions/runs/49081710443) recovered the formerly empty processor name in both modes and both commands. The [Mac inventory comparison](https://github.com/QubeTX/qube-machine-report/actions/runs/49081936186) showed that the virtual M1 Full report now falls back to the same GPU label as Fast and the GPU command when System Profiler supplies no adapters. Utilization stayed unknown. Full was slower in this virtual Mac batch. See the separate physical M6 measurements below.
+
+The published Windows x64 pair was compared with the original installed 5.4.2 bytes. Eleven interactive 80×25 previews per version measured 239.98 → 76.08 ms. The processor model, 6P + 10E split and both adapters appeared every time. Fast table medians were 340.99 → 94.47 ms over 11 runs per version. Detailed GPU JSON was 1,310.63 → 1,292.46 ms over five, with no speed claim. Both versions reported 16 cores, 22 threads, the Intel Arc and RTX 4070 Laptop, NVIDIA temperature when sampled and no Windows CPU temperature. The unprivileged encryption field remained unknown. Startup and settings passed in Command Prompt and both PowerShell versions at 80×25 and 42×12.
+
+The portable pair passed on the workstation. Windows still requires administrator consent to replace Global MSI 5.4.2. Keep the original install channel and verify both commands after elevation.
 
 ### M6 MacBook Pro qualification — development candidate, 2026-12-10
 

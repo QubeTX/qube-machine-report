@@ -12,11 +12,9 @@ Companion docs:
 - [`docs/agents/handoff/2026-07-14-002-v4-release-and-personal-fleet-continuation.md`](./docs/agents/handoff/2026-07-14-002-v4-release-and-personal-fleet-continuation.md) — historical v4 release ledger, enforced Mac freeze, and personal-fleet continuation.
 - [`docs/agents/handoff/2026-07-14-001-macos-hardening-alienware-continuation.md`](./docs/agents/handoff/2026-07-14-001-macos-hardening-alienware-continuation.md) — historical Mac/shared implementation checkpoint.
 
-Last verified against source: 2026-12-07
+Last verified against source: 2026-12-13
 
-TR-300 **5.4.2** is the current public GitHub release and unyanked crate.
-The tag points to `1ec0d2b08779576f023d58e4799129e5238457b1`. Its 44 assets
-include native x64 and ARM64 Windows downloads. [5.4.2 publication record](docs/agents/handoff/2026-12-07-v5.4.2-managed-gpu-update.md)
+TR-300 **5.5.0** is the public GitHub release and unyanked crate at `cd3c58bfc26a429b0ca1be8cee67fbce7d00c98a`. GitHub release `480172932` has 44 assets. [5.5.0 publication record](docs/agents/handoff/2026-12-13-v5.5.0-performance.md)
 
 The historical security release was **v4.4.4**,
 immutable source/tag `9f5110a3e8665f5fa2eb2e1744778c8025dc241f`. Public release
@@ -108,7 +106,7 @@ operating guidance: https://github.com/RealEmmettS/shaughv-tasks/tree/main/skill
 - Cargo package name: `tr300`
 - Library import path: `tr300`
 - Current crates.io / complete GitHub distribution / working manifest:
-  `5.4.2` / `5.4.2` / `5.4.2`. The preceding 5.4.1 release shipped the GPU command and native Windows ARM64 installers. Its public ARM64 upgrade job stopped at the 5.3.0 managed updater. [5.4.1 publication record](docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md)
+  `5.5.0` / `5.5.0` / `5.5.0`. The 5.4.1 release shipped the GPU command and native Windows ARM64 installers. Its public ARM64 upgrade job stopped at the 5.3.0 managed updater. [5.4.1 publication record](docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md)
   Historical v4.4.0 qualification: CI `36084969867` and crates `36084969841` attempt 2,
   Release `36085847270`, Windows `36086249950`, private validation
   `36086484931` attempt 2, and Mac publication `36086249996` passed.
