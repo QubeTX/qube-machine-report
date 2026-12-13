@@ -9,7 +9,7 @@
 
 TR-300 **5.5.0** is the public GitHub release and unyanked crate at `cd3c58bfc26a429b0ca1be8cee67fbce7d00c98a`. GitHub release `480172932` has 44 assets. [5.5.0 publication record](docs/agents/handoff/2026-12-13-v5.5.0-performance.md)
 
-The portable pair passed on the workstation. Windows still requires administrator consent to replace Global MSI 5.4.2. Keep the original install channel and verify both commands after elevation. See [measurements](TESTING.md#v550--2026-12-13) and task #perf55.
+The workstation upgraded from 5.4.2 to 5.5.0 through the Global MSI. Both installed commands match the public x64 archive. See [measurements](TESTING.md#v550--2026-12-13) and completed task #perf55.
 
 [5.4.2 publication record](docs/agents/handoff/2026-12-07-v5.4.2-managed-gpu-update.md)
 

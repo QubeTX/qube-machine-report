@@ -31,7 +31,9 @@ Linux Full retains the CPU sampling interval. No Full speedup is claimed for Lin
 
 The published Windows x64 pair was compared with the original installed 5.4.2 bytes. Eleven interactive 80×25 previews per version measured 239.98 → 76.08 ms. The processor model, 6P + 10E split and both adapters appeared every time. Fast table medians were 340.99 → 94.47 ms over 11 runs per version. Detailed GPU JSON was 1,310.63 → 1,292.46 ms over five, with no speed claim. Both versions reported 16 cores, 22 threads, the Intel Arc and RTX 4070 Laptop, NVIDIA temperature when sampled and no Windows CPU temperature. The unprivileged encryption field remained unknown. Startup and settings passed in Command Prompt and both PowerShell versions at 80×25 and 42×12.
 
-The portable pair passed on the workstation. Windows still requires administrator consent to replace Global MSI 5.4.2. Keep the original install channel and verify both commands after elevation.
+**Installed Global MSI follow-up.** With administrator consent, `tr300 update --json` upgraded 5.4.2 to 5.5.0. Both Program Files executables matched the public x64 ZIP. The single MSI registration reported 5.5.0 and `report update --json` confirmed `msi-global` was current. The installed startup and settings suite passed at both console sizes.
+
+Repeating the warmed, alternating comparison with the saved 5.4.2 binaries and installed 5.5.0 measured 253.72 → 78.50 ms for interactive startup, 255.65 → 81.41 ms for Fast table and 254.64 → 79.29 ms for Fast JSON (11 runs each). Full JSON measured 2,044.24 → 1,362.71 ms (seven runs). Detailed GPU JSON was essentially unchanged at 1,245.41 → 1,245.85 ms (five runs). All 22 startup previews showed the processor model, 6P + 10E and both graphics adapters.
 
 ### M6 MacBook Pro qualification — development candidate, 2026-12-10
 

@@ -10,12 +10,12 @@
 
 ## Active
 
-- [ ] **Ship faster TR-300 reports on Windows and Linux with the Mac improvements** (owner codex) #perf55
+## Done
+
+- [x] **Ship faster TR-300 reports on Windows and Linux with the Mac improvements** (owner codex) (done 2026-12-13) #perf55
   - [x] Measure the workstation and check report accuracy on native runners
   - [x] Publish the verified crate, installers and documentation
-  - [ ] Upgrade the workstation Global MSI and verify both commands
-
-## Done
+  - [x] Upgrade the workstation Global MSI and verify both commands
 
 - [x] **Qualify TR-300 on the M6 MacBook Pro** - physical hardware, sensors, curl lifecycle, latency and native CI verified (ms #hw4) (owner codex) (done 2026-12-10) #macm6
   - [x] Verify Mac GPU activity, CPU topology and report performance
