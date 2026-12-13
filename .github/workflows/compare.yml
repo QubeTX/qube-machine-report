@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          ref: 50f013f379d22b0f537a1a2ab5097c0837db00f8
+          ref: 42e8912e0bcee558069033ee0abe3c206b584459
           path: new
       - name: Build both with the same release profile and pinned Rust
         run: |
