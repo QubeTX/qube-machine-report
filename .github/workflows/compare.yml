@@ -1,4 +1,4 @@
-name: Verify public TR-300 archives and time installed commands
+name: Check the Windows ARM64 processor name against native inventory
 on:
   push:
     branches: [codex/tr300-550-linux-timings]
@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-22.04-arm, windows-11-arm, macos-15-intel, macos-15]
+        os: [windows-11-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
@@ -71,22 +71,15 @@ jobs:
                       assert fast['schema_version']==1 and fast['cpu']['usage_percent'] is None
                       if cmd=='tr300': bins.append(binary)
                   print('SHA-256, versions and both commands passed for',ver,flush=True)
-              def run(binary, args):
-                  start=time.perf_counter_ns()
-                  raw=sp.check_output([binary,*args],timeout=30)
-                  ms=(time.perf_counter_ns()-start)/1e6
-                  doc=json.loads(raw)
-                  assert doc['schema_version']==1
-                  cpu=doc['cpu']
-                  assert (cpu['usage_percent'] is None)==('--fast' in args)
-                  return round(ms,2),[doc['collection_mode'],cpu['physical_cores'],cpu['logical_processors'],cpu['processor'],cpu['gpus'],doc['disk']['total_bytes'],doc['memory']['total_bytes']]
-              for args,count in [(['--fast','--json'],15),(['--json'],7)]:
-                  warm=[run(b,args)[1] for b in bins]
-                  print('Inventory change indices', [k for k,(a,b) in enumerate(zip(*warm)) if a!=b])
-                  times=[[],[]]
-                  for i in range(count):
-                      for j in [i%2,1-i%2]:
-                          ms,inv=run(bins[j],args)
-                          assert inv==warm[j]
-                          times[j].append(ms)
-                  print('MEASURED',target,args,count,[statistics.median(x) for x in times],'ms',times,flush=True)
+              import winreg
+              with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,r'HARDWARE\DESCRIPTION\System\CentralProcessor\0') as key:
+                  native=winreg.QueryValueEx(key,'ProcessorNameString')[0].strip()
+              assert native
+              print("Native Windows ARM64 model",repr(native))
+              for binary in bins:
+                  for cmd in ['tr300.exe','report.exe']:
+                      for flags in [['--fast','--json'],['--json']]:
+                          cpu=json.loads(sp.check_output([binary.parent/cmd,*flags],timeout=30))['cpu']
+                          print(binary.parent.parent.name,cmd,flags,repr(cpu['processor']),cpu['physical_cores'],cpu['logical_processors'],cpu['frequency_kind'])
+                          if binary==bins[1]:
+                              assert cpu['processor']==native
