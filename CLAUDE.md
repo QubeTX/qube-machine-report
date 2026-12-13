@@ -76,9 +76,7 @@ private Windows acceptance, native Intel/ARM proof, or public smoke gates.
 
 TR-300 is a cross-platform system information report tool written in Rust. It displays system information in a compact fixed-width table using Unicode box-drawing characters and bar graphs.
 
-TR-300 **5.4.2** is the current public GitHub release and unyanked crate at
-`1ec0d2b08779576f023d58e4799129e5238457b1`. Its 44 assets include native
-x64 and ARM64 Windows downloads. [5.4.2 publication record](docs/agents/handoff/2026-12-07-v5.4.2-managed-gpu-update.md)
+TR-300 **5.5.0** is the public GitHub release and unyanked crate at `cd3c58bfc26a429b0ca1be8cee67fbce7d00c98a`. GitHub release `480172932` has 44 assets. [5.5.0 publication record](docs/agents/handoff/2026-12-13-v5.5.0-performance.md)
 
 The historical security distribution was **4.4.4**, immutable source/tag `9f5110a3e8665f5fa2eb2e1744778c8025dc241f`.
 Release `441625880` published at `2026-11-11T12:29:18Z` with exactly 34 audited
@@ -806,10 +804,10 @@ and release-asset gates.
   it to 40, private Windows validation attests those exact bytes, and only
   `macos-installer.yml` may add four native assets and publish the exact 44.
   Require post-public updater/Linux/macOS smokes before homepage/final closure.
-- v5.4.2 is the current public GitHub distribution. The preceding v5.4.1
+- v5.5.0 is the current public GitHub distribution. The historical v5.4.1
   publication recorded the 5.3.0 managed updater failure on Windows ARM64.
   [5.4.1 publication record](docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md)
-  Historical complete baselines include v5.3.0, v5.2.0, v5.1.0, v5.0.0, v4.5.1, v4.5.0, v4.4.4, v4.4.0 and v4.3.12. Preserve the failed v4.4.1/v4.4.2/v4.4.3
+  Historical complete baselines include v5.4.2, v5.3.0, v5.2.0, v5.1.0, v5.0.0, v4.5.1, v4.5.0, v4.4.4, v4.4.0 and v4.3.12. Preserve the failed v4.4.1/v4.4.2/v4.4.3
   tags and private v4.4.2/v4.4.3 drafts. The v4.3.0 through
   v4.3.11 crates/tags stay published and
   immutable; v4.3.5, v4.3.6, v4.3.7, and v4.3.8 each have one exact private 24-asset

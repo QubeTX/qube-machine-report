@@ -1,5 +1,9 @@
 # CODEX_PROJECT.md
 
+## 5.5.0 release
+
+Windows Fast avoids initializing unused counters. Linux reduces helper launches and wakes on process exit where supported. Mac reports include whole-device GPU activity when a driver reading can be matched to an adapter. See the [5.5.0 publication record](docs/agents/handoff/2026-12-13-v5.5.0-performance.md).
+
 ## 5.4.2 release
 
 The managed Windows updater checks the installation receipt while the running
@@ -75,7 +79,7 @@ v4.4.2 draft `441328198`. None is reused or made public by this record.
 ## Current Status
 
 - Cargo package / canonical binary / library import: `tr300`; packaged full alias: `report`.
-- TR-300 **5.4.2** is the public GitHub release and unyanked crate at `1ec0d2b08779576f023d58e4799129e5238457b1`. GitHub release `473095317` has 44 assets. [5.4.2 publication record](docs/agents/handoff/2026-12-07-v5.4.2-managed-gpu-update.md)
+- TR-300 **5.5.0** is the public GitHub release and unyanked crate at `cd3c58bfc26a429b0ca1be8cee67fbce7d00c98a`. GitHub release `480172932` has 44 assets. [5.5.0 publication record](docs/agents/handoff/2026-12-13-v5.5.0-performance.md)
 - Historical security release: **4.4.4**, immutable
   source/tag `9f5110a3e8665f5fa2eb2e1744778c8025dc241f`. Release `441625880`
   published at `2026-11-11T12:29:18Z` with exactly 34 audited nonempty assets.
@@ -383,7 +387,7 @@ qualification can authorize new crate/tag/native publication. Docs, skills,
 and infrastructure do not automatically bump the version; the numbered
 sequence below applies when new published package or artifact bytes are needed.
 
-1. Preserve the public v5.4.2 distribution, the preceding v5.4.1 and v5.3.0
+1. Preserve the public v5.5.0 distribution, the preceding v5.4.2, v5.4.1 and v5.3.0
    releases, and the private v5.4.0 draft. The v5.4.1 public Windows ARM64
    job stopped at the 5.3.0 managed upgrade. [5.4.1 publication record](docs/agents/handoff/2026-12-07-v5.4.1-gpu-publication.md)
    Preserve failed

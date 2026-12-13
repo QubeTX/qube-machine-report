@@ -5,13 +5,12 @@
 > `docs/architecture-decisions.md`.
 
 **Last updated:** 2026-12-13
-**Public GitHub distribution / crates.io / working manifest:** 5.4.2 / 5.4.2 / 5.5.0
+**Public GitHub distribution / crates.io / working manifest:** 5.5.0 / 5.5.0 / 5.5.0
 
-The 5.5.0 candidate combines the M6 changes with Windows and Linux collector improvements. See [verification](TESTING.md) and task #perf55.
+TR-300 **5.5.0** is the public GitHub release and unyanked crate at `cd3c58bfc26a429b0ca1be8cee67fbce7d00c98a`. GitHub release `480172932` has 44 assets. [5.5.0 publication record](docs/agents/handoff/2026-12-13-v5.5.0-performance.md)
 
-TR-300 **5.4.2** is public on GitHub and crates.io. The tag and unyanked crate
-identify commit `1ec0d2b08779576f023d58e4799129e5238457b1`. GitHub release
-`473095317` has 44 assets, including native x64 and ARM64 Windows downloads.
+The portable pair passed on the workstation. Windows still requires administrator consent to replace Global MSI 5.4.2. Keep the original install channel and verify both commands after elevation. See [measurements](TESTING.md#v550--2026-12-13) and task #perf55.
+
 [5.4.2 publication record](docs/agents/handoff/2026-12-07-v5.4.2-managed-gpu-update.md)
 
 Version 5.4.1 was the first public GitHub distribution with GPU reporting and native Windows ARM64 installers.

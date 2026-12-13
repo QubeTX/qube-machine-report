@@ -11,8 +11,8 @@
 ## Active
 
 - [ ] **Ship faster TR-300 reports on Windows and Linux with the Mac improvements** (owner codex) #perf55
-  - [ ] Measure the workstation and check report accuracy on native runners
-  - [ ] Publish the verified crate, installers and documentation
+  - [x] Measure the workstation and check report accuracy on native runners
+  - [x] Publish the verified crate, installers and documentation
   - [ ] Upgrade the workstation Global MSI and verify both commands
 
 ## Done
