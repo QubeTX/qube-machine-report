@@ -1,4 +1,4 @@
-TT;DR: Finish real-hardware evidence across the maintainer's Windows, AMD64 Linux, and Raspberry Pi 4 systems. Alienware Windows is complete; AMD and Pi remain.
+TT;DR: Verify TR-300 on the maintainer's M6 MacBook Pro, Alienware, AMD64 Linux laptop and Raspberry Pi 4.
 
 ## Why
 
@@ -6,14 +6,17 @@ The operator requested continuing hardware validation beyond hosted CI so archit
 
 ## Scope
 
-Alienware Windows, AMD64 Linux laptop, and Raspberry Pi 4 ARM64 reporting/update behavior. This milestone does not block v4.1.0 unless the release plan explicitly promotes a hardware row into a gate.
+Check physical hardware fields, report modes and installation behavior on each machine. Keep the original fleet acceptance tasks and their evidence.
 
 ## Status
 
-1/3 child tasks done. Alienware evidence is recorded; AMD64 Linux laptop and Raspberry Pi 4 remain queued.
+The original Alienware hardware evidence and M6 qualification are complete. The separate Alienware UAC ceremony, AMD64 Linux laptop and Raspberry Pi 4 remain open.
 
 ## Completed
+
+- [M6 MacBook Pro qualification](../tasks/macm6.md)
 
 ## Activity
 
 - 2026-07-18 00:00 — milestone created from the tracked cross-platform continuation; Alienware marked complete (agent: codex)
+- 2026-12-10 — Added the maintainer's M6 MacBook Pro for native collector, speed and sensor qualification.

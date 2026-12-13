@@ -4,8 +4,10 @@
 > `CHANGELOG.md` / `TESTING.md`; architectural rationale belongs in
 > `docs/architecture-decisions.md`.
 
-**Last updated:** 2026-12-07
-**Public GitHub distribution / crates.io / working manifest:** 5.4.2 / 5.4.2 / 5.4.2
+**Last updated:** 2026-12-13
+**Public GitHub distribution / crates.io / working manifest:** 5.4.2 / 5.4.2 / 5.5.0
+
+The 5.5.0 candidate combines the M6 changes with Windows and Linux collector improvements. See [verification](TESTING.md) and task #perf55.
 
 TR-300 **5.4.2** is public on GitHub and crates.io. The tag and unyanked crate
 identify commit `1ec0d2b08779576f023d58e4799129e5238457b1`. GitHub release

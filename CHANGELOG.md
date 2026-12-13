@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.5.0] - 2026-12-13
+
+### Added
+
+- Show whole-device GPU utilization on macOS when a driver reading identifies one adapter unambiguously. Preserve missing values and legacy GPU names. (#macm6)
+
+### Changed
+
+- Windows Fast reads CPU inventory without initializing usage counters. Both modes count active logical processors across processor groups and can recover the processor name from the registry. (#perf55)
+- Windows Full overlaps the optional BitLocker query with GPU sampling. It waits up to one second from launch for ordinary users and two seconds when elevated, and accepts results already available after sampling. (#perf55)
+- Linux checks up to eight ancestors in procfs, uses kernel exit notifications for short commands where available and skips redundant firmware lookups when sysfs already supplied the values. (#perf55)
+- Batch Mac CPU topology keys and collect GPU activity alongside System Profiler. (#macm6)
+- Refresh the locked `pin-project-lite` dependency to 0.2.19 to replace a withdrawn release.
+
 ## [5.4.2] - 2026-12-07
 
 ### Fixed

@@ -3716,6 +3716,15 @@ Pi sysfs diagnostics are captured. On macOS, the `pmset` fallback requires a
 recognized `-InternalBattery-N` record and never substitutes a generic stray
 percentage. macOS still has no thermal collection.
 
+**5.5.0 revision to Decision 3 (2026-12-13).** Two non-elevated Windows
+traces reached the two-second BitLocker deadline without a reading, while
+the ordinary WMI batch finished in 54–55 ms. Keep querying as an ordinary
+user because some machines provide the data. Allow a one-second wait from
+launch and accept queued results after GPU sampling. Retain two seconds
+when elevated. A slow provider can now leave an ordinary report without
+encryption details. Revisit this if machines with working providers lose
+readings. A missing response remains unknown.
+
 **Decision 3 — independent bounded probes overlap under launch-relative
 deadlines.** Profiling identified the Windows full-mode critical path as a
 BitLocker security-namespace probe that could consume the shared WMI timeout

@@ -40,8 +40,11 @@ const WMI_BATCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10
 /// WMI provider (observed: Windows 11 Home without Device Encryption) the
 /// namespace connect hangs instead of failing fast — historically consuming
 /// the entire shared WMI_TIMEOUT as dead tail on the platform thread. A tight
-/// dedicated cap bounds that waste while leaving healthy probes untouched.
-const BITLOCKER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+/// dedicated cap limits that delay for ordinary users. Keep the original
+/// wait for elevated diagnostics. Both modes still attempt the query.
+fn bitlocker_budget(elevated: bool) -> std::time::Duration {
+    std::time::Duration::from_secs(if elevated { 2 } else { 1 })
+}
 
 /// Result tuple returned by the F22 WMI worker closure: edition,
 /// virtualization, GPU list, battery. Each field carries the raw WMI
@@ -289,8 +292,11 @@ pub fn collect(mode: CollectMode) -> PlatformInfo {
     // BitLocker used to run serially AFTER this batch on the platform thread
     // — and on SKUs without its WMI provider it hangs to the full timeout,
     // so even overlapped it would dominate the critical path. It now gets a
-    // tight dedicated budget (BITLOCKER_TIMEOUT) on its own fresh-COM worker.
-    let bitlocker_rx = spawn_with_timeout(BITLOCKER_TIMEOUT, bitlocker_status_inner);
+    // dedicated budget on its own fresh-COM worker.
+    let bitlocker_rx = spawn_with_timeout(
+        bitlocker_budget(crate::is_elevated()),
+        bitlocker_status_inner,
+    );
 
     let wmi_results: Option<WmiBatchResult> = with_timeout(WMI_BATCH_TIMEOUT, move || {
         let com = COMLibrary::new().ok()?;
@@ -322,9 +328,6 @@ pub fn collect(mode: CollectMode) -> PlatformInfo {
             get_ram_slots_wmi(&wmi),
         ))
     });
-
-    // Await the BitLocker probe that started before the batch.
-    let encryption = bitlocker_rx.recv();
 
     let (
         windows_edition,
@@ -405,6 +408,9 @@ pub fn collect(mode: CollectMode) -> PlatformInfo {
     // each walked the full process table before.
     let ancestry = process_ancestry();
     let (gpu_readings, gpu_temp_celsius) = pending.finish(&gpus);
+    // Accept any result already available after GPU sampling, even when
+    // the launch-relative wait budget has elapsed. Never restart the timer.
+    let encryption = bitlocker_rx.recv();
 
     PlatformInfo {
         os_build: None,
@@ -447,7 +453,7 @@ pub fn collect(mode: CollectMode) -> PlatformInfo {
 ///
 /// Launched on its own bounded fresh-COM worker thread (`spawn_with_timeout`)
 /// concurrently with the F22 WMI batch — a hung security-namespace WMI
-/// provider is capped at `BITLOCKER_TIMEOUT` and no longer serializes behind the
+/// provider has its own wait budget and no longer serializes behind the
 /// batch on the platform thread.
 fn bitlocker_status_inner() -> Option<String> {
     use serde::Deserialize;
@@ -2420,6 +2426,12 @@ mod deadline_tests {
     use super::*;
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn bitlocker_preserves_the_elevated_probe_window() {
+        assert_eq!(bitlocker_budget(false), Duration::from_secs(1));
+        assert_eq!(bitlocker_budget(true), Duration::from_secs(2));
+    }
 
     #[test]
     fn spawned_probe_uses_its_launch_deadline() {
