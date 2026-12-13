@@ -1,4 +1,4 @@
-name: Check the Windows ARM64 processor name against native inventory
+name: Compare the Mac GPU inventory with native sources
 on:
   push:
     branches: [codex/tr300-550-linux-timings]
@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-11-arm]
+        os: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
@@ -71,15 +71,14 @@ jobs:
                       assert fast['schema_version']==1 and fast['cpu']['usage_percent'] is None
                       if cmd=='tr300': bins.append(binary)
                   print('SHA-256, versions and both commands passed for',ver,flush=True)
-              import winreg
-              with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,r'HARDWARE\DESCRIPTION\System\CentralProcessor\0') as key:
-                  native=winreg.QueryValueEx(key,'ProcessorNameString')[0].strip()
-              assert native
-              print("Native Windows ARM64 model",repr(native))
+              import plistlib
+              snapshot=json.loads(sp.check_output(['/usr/sbin/system_profiler','-json','SPDisplaysDataType']))
+              print('Native profiler',[(x.get('_name'),x.get('sppci_model')) for x in snapshot.get('SPDisplaysDataType',[])])
+              print('Native CPU',sp.check_output(['/usr/sbin/sysctl','-n','machdep.cpu.brand_string'],text=True).strip())
+              for klass in ('IOAccelerator','IOGPUDevice'):
+                  roots=plistlib.loads(sp.check_output(['/usr/sbin/ioreg','-a','-r','-d','1','-c',klass]))
+                  print('Native',klass,[(x.get('model'),x.get('IOClass')) for x in roots])
               for binary in bins:
-                  for cmd in ['tr300.exe','report.exe']:
-                      for flags in [['--fast','--json'],['--json']]:
-                          cpu=json.loads(sp.check_output([binary.parent/cmd,*flags],timeout=30))['cpu']
-                          print(binary.parent.parent.name,cmd,flags,repr(cpu['processor']),cpu['physical_cores'],cpu['logical_processors'],cpu['frequency_kind'])
-                          if binary==bins[1]:
-                              assert cpu['processor']==native
+                  for flags in [['--fast','--json'],['--json'],['gpu','--json']]:
+                      doc=json.loads(sp.check_output([binary,*flags],timeout=30))
+                      print('Inventory',binary.parent.parent.name,flags,doc.get('cpu',{}).get('gpus'),[(g.get('name'),g.get('utilization_percent')) for g in doc.get('gpus',doc.get('cpu',{}).get('gpu_activity',[]))])
