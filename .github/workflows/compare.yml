@@ -1,0 +1,63 @@
+name: Compare TR-300 5.4.2 and 5.5.0 on Linux
+on:
+  push:
+    branches: [codex/tr300-550-linux-timings]
+permissions:
+  contents: read
+jobs:
+  timings:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: 1ec0d2b08779576f023d58e4799129e5238457b1
+          path: old
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: 50f013f379d22b0f537a1a2ab5097c0837db00f8
+          path: new
+      - name: Build both with the same release profile and pinned Rust
+        run: |
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/build"
+          for dir in old new; do
+            (cd "$dir"; rustc --version; cargo build --release --locked --bin tr300)
+            cp "$CARGO_TARGET_DIR/release/tr300" "$dir/tr300"
+            "$dir/tr300" --version
+          done
+      - name: Time alternating launches and compare inventory
+        env:
+          SHELL: /bin/bash
+        shell: python
+        run: |
+          import subprocess as sp, statistics, time, json, platform
+          print(platform.machine())
+          def collect(binary, args):
+              start=time.perf_counter_ns()
+              raw=sp.check_output([binary,*args], timeout=30)
+              elapsed=(time.perf_counter_ns()-start)/1e6
+              doc=json.loads(raw)
+              assert doc['schema_version']==1
+              if 'gpu' in args:
+                  inventory=[x['name'] for x in doc['gpus']]
+              else:
+                  cpu=doc['cpu']
+                  inventory=[doc['collection_mode'],cpu['physical_cores'],cpu['logical_processors'],cpu['processor'],cpu['gpus'],doc['disk']['total_bytes'],doc['memory']['total_bytes'],doc['session'].get('shell'),doc['session'].get('terminal')]
+                  assert (cpu['usage_percent'] is None)==('--fast' in args)
+              return elapsed, inventory
+          for args in [['--fast','--json'],['--json'],['gpu','--json']]:
+              bins=['old/tr300','new/tr300']
+              warm=[collect(b,args)[1] for b in bins]
+              assert warm[0]==warm[1], 'inventory mismatch'
+              times=[[],[]]
+              for i in range(15):
+                  for idx in (i%2,1-i%2):
+                      ms, inventory=collect(bins[idx],args)
+                      assert inventory==warm[0]
+                      times[idx].append(round(ms,2))
+              print('PAIRED',args,'medians',[statistics.median(t) for t in times],'ms, 15 per build, inventory matched',times)
