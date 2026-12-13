@@ -353,7 +353,7 @@ Run `tr300 gpu` or `report gpu` for a snapshot of each graphics adapter. Use `tr
 | --- | --- |
 | Windows x64 and ARM64 | Adapter model, driver, dedicated and shared memory, busiest-engine activity, and supported driver sensors. NVIDIA adds VRAM, power, clocks and clock limits. |
 | Linux x64 and ARM64 | PCI and DRM adapter identity, AMD busy percentage, VRAM and sensors, Intel graphics clocks, and NVIDIA driver readings. ARM platform GPUs can report their driver even without sensors. |
-| macOS on Intel and Apple Silicon | GPU model, reported core count, Metal support, displays, and dedicated or unified memory information. The development build also shows device-wide utilization when the driver supplies a counter for the identified adapter. |
+| macOS on Intel and Apple Silicon | GPU model, reported core count, Metal support, displays, and dedicated or unified memory information. Device-wide utilization appears when a driver reading matches exactly one adapter. |
 
 The regular report can include activity and temperature beside the corresponding GPU. Startup fits a short reading to the terminal. On hybrid machines several GPUs can be busy at the same time. For Windows, the busiest-engine reading and the NVIDIA driver utilization reading have different sampling windows.
 
@@ -642,7 +642,9 @@ Administrator on Windows) and exposes that fact to JSON consumers.
 - **Linux, elevated** — available `dmidecode` details render inline.
 - **Windows and macOS** — no blanket elevation promise is shown. Optional
   BitLocker/FileVault data is reported when the OS exposes it; a missing value
-  does not prove that Administrator or `sudo` would fix the probe.
+  does not prove that Administrator or `sudo` would fix the probe. On Windows,
+  Full waits up to one second for BitLocker, or two seconds when elevated.
+  A late response can leave the field blank.
 
 To opt out of the hint, run `tr300 --no-elevation-hint` (or wire the flag into your
 shell alias). The hint is rendered with ANSI dim, so respects `--no-color` as well.

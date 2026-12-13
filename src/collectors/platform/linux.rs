@@ -320,11 +320,8 @@ fn get_terminal() -> Option<String> {
         }
     }
 
-    if let Some(parent) = detect_terminal_from_ps(std::process::id()) {
-        return Some(parent);
-    }
-
-    None
+    let pid = std::process::id();
+    terminal_from_proc(Path::new("/proc"), pid).unwrap_or_else(|()| detect_terminal_from_ps(pid))
 }
 
 /// Get shell name and version
@@ -718,6 +715,37 @@ fn get_locale() -> Option<String> {
     None
 }
 
+// Read only the current process and up to eight ancestors. A complete walk
+// without a match needs no ps fallback. Restricted procfs or an exiting
+// parent can make the walk incomplete, in which case keep the old probe.
+fn terminal_from_proc(root: &Path, mut pid: u32) -> Result<Option<String>, ()> {
+    for depth in 0..=8 {
+        let stat = fs::read_to_string(root.join(pid.to_string()).join("stat")).map_err(|_| ())?;
+        // proc_pid_stat(5): comm may itself contain spaces and parentheses.
+        let (number, rest) = stat.split_once(" (").ok_or(())?;
+        let (name, fields) = rest.rsplit_once(") ").ok_or(())?;
+        if number.parse::<u32>() != Ok(pid) {
+            return Err(());
+        }
+        if depth != 0 {
+            if let Some(label) = terminal_label_from_process(name) {
+                return Ok(Some(label));
+            }
+        }
+        let parent = fields
+            .split_whitespace()
+            .nth(1)
+            .ok_or(())?
+            .parse::<u32>()
+            .map_err(|_| ())?;
+        if parent == 0 || parent == pid {
+            break;
+        }
+        pid = parent;
+    }
+    Ok(None)
+}
+
 fn detect_terminal_from_ps(current_pid: u32) -> Option<String> {
     let stdout = run_system_stdout(
         "ps",
@@ -910,10 +938,8 @@ fn get_hardware_details(mode: CollectMode, elevated: bool) -> LinuxHardwareDetai
     };
 
     if mode == CollectMode::Full && elevated {
-        let elevated_details = get_dmidecode_details();
-        details.motherboard = details.motherboard.or(elevated_details.motherboard);
-        details.bios = details.bios.or(elevated_details.bios);
-        details.ram_slots = elevated_details.ram_slots;
+        supplement_dmi(&mut details, get_dmidecode_summary);
+        details.ram_slots = get_dmidecode_memory_summary();
     }
 
     details.elevation_unlocks_more = mode == CollectMode::Full
@@ -923,19 +949,24 @@ fn get_hardware_details(mode: CollectMode, elevated: bool) -> LinuxHardwareDetai
     details
 }
 
-fn get_dmidecode_details() -> LinuxHardwareDetails {
-    LinuxHardwareDetails {
-        motherboard: get_dmidecode_summary(&[
+// Each field below launches dmidecode. Never request a summary that an
+// existing sysfs value would override, even when only one group is missing.
+fn supplement_dmi(
+    details: &mut LinuxHardwareDetails,
+    summary: impl Fn(&[(&str, &str)]) -> Option<String>,
+) {
+    if details.motherboard.is_none() {
+        details.motherboard = summary(&[
             ("baseboard-manufacturer", ""),
             ("baseboard-product-name", " "),
-        ]),
-        bios: get_dmidecode_summary(&[
+        ]);
+    }
+    if details.bios.is_none() {
+        details.bios = summary(&[
             ("bios-vendor", ""),
             ("bios-version", " "),
             ("bios-release-date", " "),
-        ]),
-        ram_slots: get_dmidecode_memory_summary(),
-        elevation_unlocks_more: false,
+        ]);
     }
 }
 
@@ -1098,6 +1129,42 @@ fn parse_memory_device(lines: &[&str]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_walk_skips_self_and_handles_unusual_names_and_missing_parents() {
+        let root = tempfile::tempdir().unwrap();
+        let write = |pid: u32, name: &str, parent: u32| {
+            let dir = root.path().join(pid.to_string());
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("stat"), format!("{pid} ({name}) S {parent} 0 0")).unwrap();
+        };
+        write(9, "xterm", 8);
+        write(8, "weird ) S 2 (", 7);
+        assert_eq!(terminal_from_proc(root.path(), 9), Err(()));
+        write(7, "kitty", 1);
+        assert_eq!(terminal_from_proc(root.path(), 9), Ok(Some("kitty".into())));
+        write(7, "bash", 0);
+        assert_eq!(terminal_from_proc(root.path(), 9), Ok(None));
+        write(7, "bash", 8);
+        assert_eq!(terminal_from_proc(root.path(), 9), Ok(None));
+        fs::write(root.path().join("7/stat"), "7 (bad) S x").unwrap();
+        assert_eq!(terminal_from_proc(root.path(), 9), Err(()));
+    }
+
+    #[test]
+    fn firmware_queries_only_fill_missing_groups() {
+        let mut details = LinuxHardwareDetails {
+            bios: Some("from sysfs".into()),
+            ..Default::default()
+        };
+        supplement_dmi(&mut details, |fields| {
+            assert_eq!(fields[0].0, "baseboard-manufacturer");
+            Some("board".into())
+        });
+        supplement_dmi(&mut details, |_| panic!("no redundant firmware query"));
+        assert_eq!(details.bios.as_deref(), Some("from sysfs"));
+        assert_eq!(details.motherboard.as_deref(), Some("board"));
+    }
 
     #[test]
     fn gpu_probe_ignores_path_and_working_directory_helpers() {

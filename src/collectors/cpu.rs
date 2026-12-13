@@ -57,6 +57,18 @@ pub struct CpuInfo {
 /// Collect CPU information
 pub fn collect(mode: CollectMode) -> Result<CpuInfo> {
     let mut sys = System::new();
+    // sysinfo 0.32 initializes per-processor PDH counters even for a
+    // frequency-only refresh on Windows. Fast never publishes CPU usage.
+    #[cfg(windows)]
+    if mode == CollectMode::Fast {
+        if let Some(info) = windows_cpu_name().and_then(|name| {
+            let count = windows_logical_count()?;
+            let frequency = cpuid_16h_max_mhz().or_else(|| cpu_max_mhz_windows(count))?;
+            windows_fast_cpu(&sys, &name, count, frequency)
+        }) {
+            return Ok(info);
+        }
+    }
     sys.refresh_cpu_all();
 
     // In fast mode, skip the 200ms sleep for accurate CPU usage measurement
@@ -69,6 +81,9 @@ pub fn collect(mode: CollectMode) -> Result<CpuInfo> {
     // Unknown physical topology must stay unknown. Falling back to the logical
     // count incorrectly labeled vCPUs and SMT threads as physical cores.
     let physical_cores = sys.physical_core_count().unwrap_or(0);
+    #[cfg(windows)]
+    let logical_cores = windows_logical_count().unwrap_or(cpus.len());
+    #[cfg(not(windows))]
     let logical_cores = cpus.len();
 
     let brand = cpus
@@ -141,6 +156,55 @@ pub fn collect(mode: CollectMode) -> Result<CpuInfo> {
         raw_load_1m,
         raw_load_5m,
         raw_load_15m,
+    })
+}
+
+#[cfg(windows)]
+fn windows_cpu_name() -> Option<String> {
+    use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+
+    RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0")
+        .ok()?
+        .get_value::<String, _>("ProcessorNameString")
+        .ok()
+        .filter(|name| !name.trim().is_empty())
+}
+
+#[cfg(windows)]
+fn windows_logical_count() -> Option<usize> {
+    use winapi::um::{winbase::GetActiveProcessorCount, winnt::ALL_PROCESSOR_GROUPS};
+
+    // SAFETY: The documented all-groups selector takes no pointer arguments.
+    // https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getactiveprocessorcount
+    let logical_cores = unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) } as usize;
+    (logical_cores > 0).then_some(logical_cores)
+}
+
+#[cfg(windows)]
+fn windows_fast_cpu(
+    sys: &System,
+    name: &str,
+    logical_cores: usize,
+    frequency_mhz: u64,
+) -> Option<CpuInfo> {
+    if name.trim().is_empty() || logical_cores == 0 || frequency_mhz == 0 {
+        return None;
+    }
+    Some(CpuInfo {
+        brand: name.trim().to_owned(),
+        physical_cores: sys.physical_core_count().unwrap_or(0),
+        logical_cores,
+        sockets: None,
+        frequency_mhz,
+        frequency_kind: Some("maximum".into()),
+        usage_percent: 0.0,
+        load_1m: None,
+        load_5m: None,
+        load_15m: None,
+        raw_load_1m: None,
+        raw_load_5m: None,
+        raw_load_15m: None,
     })
 }
 
@@ -344,6 +408,12 @@ fn platform_cpu_brand(brand: String) -> String {
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn platform_cpu_brand(brand: String) -> String {
+    #[cfg(windows)]
+    if brand.trim().is_empty() || brand == "Unknown CPU" {
+        return windows_cpu_name()
+            .map(|s| s.trim().to_owned())
+            .unwrap_or(brand);
+    }
     brand
 }
 
@@ -523,6 +593,23 @@ mod load_tests {
 #[cfg(test)]
 mod cpu_info_tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn native_fast_cpu_keeps_inventory_without_starting_usage_sampling() {
+        let sys = System::new();
+        let info = windows_fast_cpu(&sys, " Model ", 96, 2400).unwrap();
+        assert_eq!(info.brand, "Model");
+        assert_eq!(info.logical_cores, 96);
+        assert_eq!(info.physical_cores, sys.physical_core_count().unwrap_or(0));
+        assert_eq!(info.frequency_mhz, 2400);
+        assert_eq!(info.frequency_kind.as_deref(), Some("maximum"));
+        assert!(info.sockets.is_none());
+        assert!(sys.cpus().is_empty());
+        assert!(windows_fast_cpu(&sys, " ", 96, 2400).is_none());
+        assert!(windows_fast_cpu(&sys, "Model", 0, 2400).is_none());
+        assert!(windows_fast_cpu(&sys, "Model", 96, 0).is_none());
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

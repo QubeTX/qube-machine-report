@@ -103,6 +103,15 @@ pub(crate) fn run_prepared_output(mut command: Command, timeout: CommandTimeout)
     let stderr_reader = read_pipe_async(stderr);
 
     let deadline = Instant::now() + timeout.duration();
+    // Linux probes such as ip, lastlog and lspci often complete in a few
+    // milliseconds. Back off for slower tools instead of charging 10 ms
+    // per short-lived helper or polling a slow provider every millisecond.
+    let max_interval = Duration::from_millis(10);
+    let mut interval = if cfg!(target_os = "linux") {
+        Duration::from_millis(1)
+    } else {
+        max_interval
+    };
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
@@ -141,7 +150,8 @@ pub(crate) fn run_prepared_output(mut command: Command, timeout: CommandTimeout)
                     terminate_child(&mut child);
                     return None;
                 }
-                thread::sleep(Duration::from_millis(10));
+                thread::sleep(interval.min(deadline.saturating_duration_since(Instant::now())));
+                interval = (interval * 2).min(max_interval);
             }
             Err(_) => {
                 #[cfg(windows)]

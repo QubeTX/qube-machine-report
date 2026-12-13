@@ -7,6 +7,12 @@ as passed.
 
 ## Per-version verification log
 
+### v5.5.0 — 2026-12-13
+
+The candidate integrates the [M6 qualification](#m6-macbook-pro-qualification--development-candidate-2026-12-10) with Windows and Linux performance work. Two Windows 11 traces on a Core Ultra 7 155H attributed 327–351 ms of Fast to initializing CPU counters and the two-second Full delay to an optional BitLocker probe without a reading. GPU discovery and the NVIDIA query took about 17 and 82 ms respectively in the second Fast trace.
+
+An initial interleaved release-build check against the 5.4.2 Windows collectors measured Fast table medians of 433 and 111 ms, Fast JSON of 520 and 127 ms (11 samples each), and Full JSON of 2,065 and 1,612 ms (seven samples each). Five detailed GPU runs varied with load, with no speed claim. The reports retained 16 physical cores, 22 threads, 6P + 10E, both GPUs, and unavailable Windows CPU temperature. Independent review prompted a follow-up for consistent processor counts across Windows processor groups and a fallback for blank ARM64 processor names.
+
 ### M6 MacBook Pro qualification — development candidate, 2026-12-10
 
 Tested the managed 5.4.2 pair and native candidate on a MacBook Pro (`Mac18,1`, macOS 27.2.1 build 26B7131). Both installed signatures passed strict verification. The candidate's `tr300` and `report` agreed with native tools on the 2 Super + 4 Performance + 6 Efficiency cores, 32 GiB RAM, APFS system volume, swap, display, FileVault state, network addresses, battery and 12-core unified-memory GPU. Comparisons used `sysctl`, `sw_vers`, `vm_stat`, `statvfs`, `scutil`, `pmset`, `fdesetup`, and System Profiler. Dynamic memory and disk comparisons allowed for intervening allocations.
