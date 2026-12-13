@@ -23,6 +23,7 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Full reports on Windows spend less time waiting for drive encryption details. A slow response can leave that field blank.
 - Linux reports look up the terminal through its parent programs and skip repeat checks for motherboard and firmware details.
 - Macs check all types of processor cores together and read graphics activity while gathering other hardware details.
+- The update replaces a background component that its publisher withdrew.
 
 ## [5.4.2] - 2026-12-07
 

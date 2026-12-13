@@ -103,15 +103,8 @@ pub(crate) fn run_prepared_output(mut command: Command, timeout: CommandTimeout)
     let stderr_reader = read_pipe_async(stderr);
 
     let deadline = Instant::now() + timeout.duration();
-    // Linux probes such as ip, lastlog and lspci often complete in a few
-    // milliseconds. Back off for slower tools instead of charging 10 ms
-    // per short-lived helper or polling a slow provider every millisecond.
-    let max_interval = Duration::from_millis(10);
-    let mut interval = if cfg!(target_os = "linux") {
-        Duration::from_millis(1)
-    } else {
-        max_interval
-    };
+    #[cfg(target_os = "linux")]
+    wait_for_linux_exit(&child, deadline);
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
@@ -150,8 +143,7 @@ pub(crate) fn run_prepared_output(mut command: Command, timeout: CommandTimeout)
                     terminate_child(&mut child);
                     return None;
                 }
-                thread::sleep(interval.min(deadline.saturating_duration_since(Instant::now())));
-                interval = (interval * 2).min(max_interval);
+                thread::sleep(Duration::from_millis(10));
             }
             Err(_) => {
                 #[cfg(windows)]
@@ -163,6 +155,24 @@ pub(crate) fn run_prepared_output(mut command: Command, timeout: CommandTimeout)
             }
         }
     }
+}
+
+// A pidfd becomes readable on exit, independent of inherited output pipes.
+// This is only a wakeup. The normal try_wait loop still owns reaping, pipe
+// deadlines and process-group cleanup. Unsupported kernels, restricted
+// environments and interrupted waits fall back to that same loop.
+#[cfg(target_os = "linux")]
+fn wait_for_linux_exit(child: &Child, deadline: Instant) {
+    use rustix::event::{poll, PollFd, PollFlags, Timespec};
+    use rustix::process::{pidfd_open, Pid, PidfdFlags};
+
+    let Ok(fd) = pidfd_open(Pid::from_child(child), PidfdFlags::empty()) else {
+        return;
+    };
+    let Ok(timeout) = Timespec::try_from(deadline.saturating_duration_since(Instant::now())) else {
+        return;
+    };
+    let _ = poll(&mut [PollFd::new(&fd, PollFlags::IN)], Some(&timeout));
 }
 
 fn read_pipe(mut pipe: impl Read) -> std::io::Result<Vec<u8>> {
@@ -534,6 +544,17 @@ mod tests {
 
         assert!(output.status.success());
         assert_eq!(output.stdout.len(), 262_144);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn closing_both_pipes_does_not_finish_a_running_probe() {
+        let result = run_output(
+            "sh",
+            ["-c", "exec 1>&- 2>&-; sleep 2"],
+            CommandTimeout::Custom(Duration::from_millis(75)),
+        );
+        assert!(result.is_none());
     }
 
     #[cfg(unix)]
