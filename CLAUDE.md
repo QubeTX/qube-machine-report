@@ -260,6 +260,8 @@ note in the eventual release docs.
 
 ## Task management system
 
+Run `node .tasks/setup.mjs` to update and open the board. [Agent guide](https://github.com/RealEmmettS/shaughv-tasks/blob/main/AGENT-QUICKSTART.md)
+
 This repo uses the SHAUGHV `tasks-*` system locally. `.tasks/TASKS.md` is the board source
 of truth, `.tasks/MILESTONES.md` holds dated epics, and `.tasks/tasks/<id>.md` holds each
 task's self-contained handoff, verification checklist, current status, and activity log.
@@ -308,11 +310,9 @@ work, and refresh memory. `tasks-memory` governs that memory, `tasks-boards` gov
 live-server identity, and `/tasks-remove` decommissions the system. As work changes,
 keep `.tasks/TASKS.md` plus each Active task's `## Status` and `## Activity` current.
 
-If the installed tasks plugin is missing or may be older than the board, first try the
-harness-native plugin update. If that is unavailable, fails, or still leaves freshness
-uncertain, use the GitHub skill/connector to read the relevant current `main` file under
-`RealEmmettS/shaughv-tasks/skills/<skill-name>/SKILL.md` and use it as the latest
-operating guidance: https://github.com/RealEmmettS/shaughv-tasks/tree/main/skills
+Setup checks stable GitHub releases. Use the returned `update.skills` directory
+when present, otherwise use `.agents/skills/`. Run `node .tasks/setup.mjs --offline`
+to skip the release check. For recovery see `.agents/skills/tasks-start/references/updates.md`.
 
 ## Development Commands
 
