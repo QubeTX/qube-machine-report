@@ -11,6 +11,7 @@
 ## Active
 
 ## Done
+- [x] **Keep task tracking in the background until the board is requested** (owner Codex) #06c9be
 
 - [x] **Ship faster TR-300 reports on Windows and Linux with the Mac improvements** (owner codex) (done 2026-12-13) #perf55
   - [x] Measure the workstation and check report accuracy on native runners
